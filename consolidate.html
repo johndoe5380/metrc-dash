@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Consolidate Bags → METRC · METRC Command</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--ink:#1B1A2E;--q:#6B6980;--line:#E3E2EC;--dark:#14131F;--cyan:#0B8EC0;--pink:#E0457B;--green:#2E9E5B;--amber:#C98A00}
+*{box-sizing:border-box}body{font:14px/1.45 -apple-system,Segoe UI,Arial,sans-serif;color:var(--ink);background:#F7F7FA;margin:0}
+header{background:var(--dark);color:#fff;padding:14px 20px}header b{font-size:17px;letter-spacing:.4px}header span{color:#4EFEFF;font-size:12px;display:block}
+main{max-width:1060px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.5px;margin:0 0 10px;border-left:4px solid var(--cyan);padding-left:8px}
+label{font-size:12px;color:var(--q);display:block;margin-bottom:3px}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #CFCFDA;border-radius:6px;width:100%;background:#fff}
+textarea{min-height:70px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.grid .w2{grid-column:span 2}.grid .w4{grid-column:span 4}
+button{font:inherit;font-weight:600;padding:8px 14px;border-radius:6px;border:1px solid var(--dark);background:var(--dark);color:#fff;cursor:pointer}
+button.sec{background:#fff;color:var(--ink);border-color:#CFCFDA}button:disabled{opacity:.4;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:13px}th{background:var(--dark);color:#fff;text-align:left;padding:6px 8px;font-weight:600}
+td{padding:5px 8px;border-bottom:1px solid var(--line)}tr:nth-child(even) td{background:#FAFAFC}td.n{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px}
+.ok{background:#E3F5EA;color:var(--green)}.warn{background:#FFF3D6;color:var(--amber)}.bad{background:#FDE3EC;color:var(--pink)}.info{background:#E2F3FA;color:var(--cyan)}
+.kpis{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.kpi{background:#F4F4F7;border-top:4px solid var(--cyan);border-radius:6px;padding:8px 12px;min-width:150px}.kpi b{font-size:20px;display:block}.kpi span{font-size:11px;color:var(--q);text-transform:uppercase}
+.note{font-size:12px;color:var(--q)}.msg{padding:8px 10px;border-radius:6px;margin:8px 0;font-size:13px}
+.msg.e{background:#FDE3EC;color:#8a1b3f}.msg.o{background:#E3F5EA;color:#1d6b3e}.msg.i{background:#E2F3FA;color:#085e80}
+pre{background:#F4F4F7;padding:8px;border-radius:6px;font-size:11px;max-height:220px;overflow:auto;white-space:pre-wrap}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+td select{padding:3px 5px;font-size:12px}
+nav.tabs{display:flex;gap:4px;max-width:1060px;margin:12px auto 0;padding:0 16px}nav.tabs button{background:#fff;color:var(--ink);border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0}nav.tabs button.on{background:var(--dark);color:#fff}
+td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
+@media (max-width:720px){.grid{grid-template-columns:1fr 1fr}.grid .w2,.grid .w4{grid-column:span 2}main{padding:10px}table{font-size:11px}nav.tabs{flex-wrap:wrap}}
+</style></head>
+<body>
+<header><a href="./" style="float:right;color:#4EFEFF;font-size:12px;text-decoration:none">← METRC Command</a><b>CONSOLIDATE BAGS → METRC</b><span>Build one consolidated package from biomass bags and finish the bags · FD Production</span></header>
+<nav class="tabs"><button id="tabA" class="on">Bags without tags (match by weight)</button><button id="tabB">Tagged bags (manifest / source / range / list)</button><button id="tabC">Decarbed crude &amp; test sample</button></nav>
+<main id="paneA">
+
+<div class="card"><h2>1 · Source</h2>
+ <div class="grid">
+  <div><label>Source package tag (last digits ok)</label><input id="src" placeholder="e.g. 16778"></div>
+  <div><label>License</label><select id="lic"><option>404R-00301</option><option>404R-00220</option><option>404-00561</option></select></div>
+  <div style="align-self:end"><button id="load">Load bags</button></div>
+  <div style="align-self:end" class="note" id="srcinfo"></div>
+ </div>
+ <div id="srcmsg"></div>
+</div>
+
+<div class="card"><h2>2 · Weights</h2>
+ <div class="grid">
+  <div class="w2"><label>Bag weights in lb (comma, space or one per line)</label><textarea id="weights" placeholder="17.6, 18.4, 18.1 ..."></textarea></div>
+  <div><label>Bags with no readable weight</label><input id="blank" type="number" min="0" value="0"></div>
+  <div style="align-self:end"><button id="match" disabled>Match tags</button></div>
+ </div>
+ <p class="note">Exact weight → that bag. Repeated weights → lowest tag number (change any pick in the table). No match → nearest bags offered; you pick. Unreadable bags → lowest remaining tag.</p>
+</div>
+
+<div class="card" id="matchcard" style="display:none"><h2>3 · Matched bags</h2>
+ <div class="kpis" id="kpis"></div>
+ <div id="matchmsg"></div>
+ <table><thead><tr><th>#</th><th>Weight on bag</th><th>Tag used</th><th class="n">METRC qty (lb)</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+
+<div class="card" id="pkgcard"><h2>4 · New package</h2>
+ <div class="grid">
+  <div class="w2"><label>New tag — last 5 digits</label><input id="newtag" inputmode="numeric" maxlength="5" placeholder="e.g. 04454"><div class="note" id="newtagfull"></div></div>
+  <div><label>Location</label><select id="loc"><option selected>Production Room</option><option>Product Storage Room</option></select></div>
+  <div><label>Package date</label><input id="date" type="date"></div>
+  <div class="w2"><label>Item</label><input id="item" value="Consolidated Trim/Flower"></div>
+  <div><label>Unit</label><select id="unit"><option>Grams</option><option>Pounds</option></select></div>
+  <div><label>Production batch</label><select id="pb"><option value="no">No</option></select></div>
+  <div class="w4"><label>Notes (optional — goes into the METRC package notes if filled in)</label><textarea id="pnote" style="min-height:44px"></textarea></div>
+ </div>
+ <div class="note" id="lasttags"></div>
+ <div class="row" style="margin-top:10px"><button id="verify" disabled>Check bags live in METRC</button><span class="note">Available once bags are matched. Confirms every bag is active, unfinished, not on hold and still holds the quantity above.</span></div>
+ <div id="verifymsg"></div>
+</div>
+
+<div class="card" id="approvecard" style="display:none"><h2>5 · Approve &amp; send</h2>
+ <div id="summary"></div>
+ <pre id="payload"></pre>
+ <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="ok" style="width:auto"> I (Alex) approve creating this package and finishing the bags listed above, dated <b id="okdate"></b>.</label>
+ <div class="row" style="margin-top:8px"><button id="send" disabled>Create package &amp; finish bags in METRC</button></div>
+ <div id="sendmsg"></div>
+</div>
+
+</main>
+<main id="paneB" style="display:none">
+<div class="card"><h2>1 · Add bags</h2>
+ <div class="grid">
+  <div><label>Add by</label><select id="b_mode"><option value="manifest">Manifest #</option><option value="source">Source package</option><option value="range">Tag range</option><option value="tags">List of tags</option></select></div>
+  <div class="w2" id="b_awrap"><label id="b_alabel">Manifest # (last digits ok)</label><input id="b_a" placeholder="e.g. 5442"></div>
+  <div id="b_bwrap" style="display:none"><label>End tag (last digits ok)</label><input id="b_b" placeholder="e.g. 16905"></div>
+  <div class="w4" id="b_lwrap" style="display:none"><label>Tags (comma, space or one per line; last digits ok)</label><textarea id="b_list"></textarea></div>
+  <div><label>License</label><select id="b_lic"><option>404R-00301</option><option>404R-00220</option><option>404-00561</option></select></div>
+  <div style="align-self:end"><button id="b_add">Add to batch</button></div>
+  <div class="w2" style="align-self:end"><button class="sec" id="b_clear">Clear batch</button></div>
+ </div>
+ <div id="b_addmsg"></div>
+</div>
+<div class="card" id="b_listcard" style="display:none"><h2>2 · Bags in this batch</h2>
+ <div class="kpis" id="b_kpis"></div>
+ <div id="b_listmsg"></div>
+ <table><thead><tr><th>Use</th><th>Tag</th><th>Item</th><th>Location</th><th class="n">In METRC</th><th class="n">Take</th><th>Status</th></tr></thead><tbody id="b_rows"></tbody></table>
+ <p class="note">Untick a bag to leave it out. Lower "Take" to use part of a bag; only bags taken in full get finished.</p>
+</div>
+<div class="card" id="b_pkgcard"><h2>3 · New package</h2>
+ <div class="grid">
+  <div class="w2"><label>New tag — last 5 digits</label><input id="b_newtag" inputmode="numeric" maxlength="5" placeholder="e.g. 04454"><div class="note" id="b_newtagfull"></div></div>
+  <div><label>Location</label><select id="b_loc"><option>Production Room</option><option>Product Storage Room</option></select></div>
+  <div><label>Package date</label><input id="b_date" type="date"></div>
+  <div class="w2"><label>Item</label><input id="b_item" value="Consolidated Trim/Flower"></div>
+  <div><label>Unit</label><select id="b_unit"><option>Grams</option><option>Pounds</option></select></div>
+  <div><label>Production batch</label><select><option>No</option></select></div>
+  <div class="w4"><label>Notes (optional — goes into the METRC package notes if filled in)</label><textarea id="b_note" style="min-height:44px"></textarea></div>
+ </div>
+ <div class="row" style="margin-top:10px"><button id="b_verify" disabled>Check bags live in METRC</button><span class="note">Available once bags are added. Confirms every bag is at this license, active, unfinished, not on hold, and holds at least what you're taking.</span></div>
+ <div id="b_verifymsg"></div>
+</div>
+<div class="card" id="b_approvecard" style="display:none"><h2>4 · Approve &amp; send</h2>
+ <div id="b_summary"></div>
+ <pre id="b_payload"></pre>
+ <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="b_ok" style="width:auto"> I (Alex) approve creating this package and finishing the bags taken in full, dated <b id="b_okdate"></b>.</label>
+ <div class="row" style="margin-top:8px"><button id="b_send" disabled>Create package &amp; finish bags in METRC</button></div>
+ <div id="b_sendmsg"></div>
+</div>
+</main>
+<main id="paneC" style="display:none">
+<div class="card"><h2>1 · Make decarbed crude</h2>
+ <p class="note">The whole consolidated package always goes in and is finished afterwards. Same as FD's history: the crude comes out at its weighed amount, the note carries over, and the use-by date is inherited from the source.</p>
+ <div class="grid">
+  <div><label>Consolidated package — last 5 digits</label><input id="c_src" inputmode="numeric" maxlength="5" placeholder="e.g. 04452"><div class="note" id="c_srcfull"></div></div>
+  <div style="align-self:end"><button id="c_load">Look up live</button></div>
+  <div class="w2" style="align-self:end" id="c_srcinfo"></div>
+ </div>
+ <div id="c_srcmsg"></div>
+ <div class="grid" style="margin-top:8px">
+  <div><label>Uses all of consolidated (auto)</label><input id="c_take" readonly style="background:#F4F4F7"></div>
+  <div><label>Consolidated package</label><input value="Finished after (always)" readonly style="background:#F4F4F7"></div>
+  <div><label>New crude tag — last 5 digits</label><input id="c_newtag" inputmode="numeric" maxlength="5"><div class="note" id="c_newtagfull"></div></div>
+  <div><label>Crude weight out (g)</label><input id="c_out" inputmode="decimal" placeholder="e.g. 8474.5"></div>
+  <div><label>Item</label><input id="c_item" value="Decarbed Crude"></div>
+  <div><label>Location</label><select id="c_loc"><option selected>Production Room</option><option>Product Storage Room</option></select></div>
+  <div><label>Package date</label><input id="c_date" type="date"></div>
+  <div><label>Production batch</label><select><option>No</option></select></div>
+  <div class="w4"><label>Notes (goes into METRC notes; pre-filled from the consolidated package, edit or clear)</label><textarea id="c_note" style="min-height:44px"></textarea></div>
+ </div>
+ <div class="row" style="margin-top:10px"><button id="c_verify" disabled>Check live &amp; review</button><span class="note" id="c_yield"></span></div>
+ <div id="c_verifymsg"></div>
+ <div id="c_approve" style="display:none">
+  <div id="c_summary"></div><pre id="c_payload"></pre>
+  <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="c_ok" style="width:auto"> I (Alex) approve creating this decarbed crude package<span id="c_okfin"></span>.</label>
+  <div class="row" style="margin-top:8px"><button id="c_send" disabled>Create decarbed crude in METRC</button></div>
+ </div>
+ <div id="c_sendmsg"></div>
+</div>
+
+<div class="card"><h2>2 · Make test sample</h2>
+ <p class="note">A Decarbed Crude package taken from the crude and marked as a testing sample, same note and location. The weight is set from the MED concentrate sampling table (1 CCR 212-3, Rule 4-225(F)(4)(c)(ii), 0.25 g increments) using the crude batch size, raised if the lab needs more for the tests picked.</p>
+ <div class="grid">
+  <div><label>From crude package — last 5 digits</label><input id="t_src" inputmode="numeric" maxlength="5" placeholder="fills in after step 1"><div class="note" id="t_srcfull"></div></div>
+  <div><label>Sample tag — last 5 digits</label><input id="t_newtag" inputmode="numeric" maxlength="5"><div class="note" id="t_newtagfull"></div></div>
+  <div><label>Crude batch size (g)</label><input id="t_batch" inputmode="decimal" placeholder="fills from crude"></div>
+  <div><label>Sample amount (g) — auto, editable</label><input id="t_qty" inputmode="decimal"></div>
+  <div><label>Package date</label><input id="t_date" type="date"></div>
+  <div><label>Location</label><select id="t_loc"><option selected>Production Room</option><option>Product Storage Room</option></select></div>
+  <div class="w4"><label>Notes (goes into METRC notes; pre-filled from the crude, edit or clear)</label><textarea id="t_note" style="min-height:44px"></textarea></div>
+ </div>
+ <div style="margin-top:10px"><label>Tests (METRC required lab test batches)</label>
+  <div class="row" style="margin:4px 0 6px"><button class="sec" id="t_pUsual" type="button">FD full panel</button><button class="sec" id="t_pPP" type="button">Potency + pesticides</button><button class="sec" id="t_pMed" type="button">MED minimum (solvent-based)</button><button class="sec" id="t_pNone" type="button">Clear</button></div>
+  <table id="t_tests"><tr><th style="width:30px"></th><th>Test</th><th>FD history</th><th>MED for solvent-based crude</th><th class="n">Lab needs (g, optional)</th></tr></table>
+  <p class="note">Lab grams are remembered in this browser. If you fill them in, the sample is at least their total; otherwise it's the MED minimum.</p>
+ </div>
+ <div class="grid" style="margin-top:6px"><div class="w2"><label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="t_pv" style="width:auto"> Process validation testing sample</label></div><div><label>Lab (for the N1 tracker)</label><input id="t_lab" value="Kaycha"></div></div>
+ <div id="t_pvinfo" class="note"></div>
+ <div id="t_calc" class="msg i"></div>
+ <div class="row" style="margin-top:10px"><button id="t_verify">Check live &amp; review</button></div>
+ <div id="t_verifymsg"></div>
+ <div id="t_approve" style="display:none">
+  <div id="t_summary"></div><pre id="t_payload"></pre>
+  <div id="t_trk" style="display:none"><p class="note" style="margin:6px 0 2px">After METRC accepts the sample, this goes into the N1 app's Process Validation tracker (Decarbed Crude (Bailey)), resetting the 30-day clock:</p><pre id="t_trksql"></pre></div>
+  <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="t_ok" style="width:auto"> I (Alex) approve creating this test sample<span id="t_oktrk"></span>.</label>
+  <div class="row" style="margin-top:8px"><button id="t_send" disabled>Create test sample in METRC</button></div>
+ </div>
+ <div id="t_sendmsg"></div>
+</div>
+</main>
+<main>
+<p class="note">Writes go through METRC Command's logged write route (create package, create testing sample, finish packages only); every call is recorded with this approval in metrc_write_log. Reads use the METRC Command mirror plus a live check right before sending.</p>
+</main>
+<script>
+const FD_PREFIX = "1A4000B000281080000";
+const G = 453.59237;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const lit = s => "'" + String(s).replace(/'/g, "''") + "'";
+let S = { bags: [], rows: [], verified: false };
+
+const SB = "https://cstqopdbobfcbmphaijl.supabase.co", ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNzdHFvcGRib2JmY2JtcGhhaWpsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1Mjc1ODQsImV4cCI6MjEwODEwMzU4NH0._NW7IvBHx1muA32MfC-5uE5aYU1BOvxWb6EfQiVuvlk";
+function code() { let c = null; try { c = localStorage.getItem("metrc_code"); } catch (e) {} if (!c) { c = (prompt("METRC Command passcode") || "").trim(); try { localStorage.setItem("metrc_code", c); } catch (e) {} } return c; }
+async function rq(cmd, args = {}) {
+  const r = await fetch(`${SB}/rest/v1/rpc/consol_api`, { method: "POST", headers: { apikey: ANON, Authorization: "Bearer " + ANON, "content-type": "application/json" },
+    body: JSON.stringify({ p_code: code(), p_cmd: cmd, p_args: args }) });
+  const t = await r.text();
+  if (!r.ok) { let m = t; try { m = JSON.parse(t).message || t; } catch (e) {} if (r.status === 401 || r.status === 403 || /forbidden/i.test(m)) { try { localStorage.removeItem("metrc_code"); } catch (e) {} m = "Wrong passcode — reload the page to try again."; } throw new Error(String(m).slice(0, 200)); }
+  return t ? JSON.parse(t) : null;
+}
+const msg = (id, cls, html) => { $(id).innerHTML = html ? `<div class="msg ${cls}">${html}</div>` : ""; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const short = l => l ? l.slice(-5) : "";
+const fmt = (n, d = 1) => Number(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+
+$("date").value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+
+$("load").onclick = async () => {
+  const src = $("src").value.trim().replace(/\s/g, "");
+  if (!/^[A-Za-z0-9]{4,}$/.test(src)) return msg("srcmsg", "e", "Enter the source tag (at least 4 characters).");
+  msg("srcmsg", "i", "Loading…");
+  try {
+    const d = (await rq("candidates", { source: src, license: $("lic").value }));
+    if (!d.source) return msg("srcmsg", "e", "No package found with that tag in METRC Command.");
+    S.bags = d.bags; S.source = d.source; S.sourceItem = d.source_item;
+    $("srcinfo").innerHTML = `<b>${esc(d.source)}</b><br>${esc(d.source_item || "")}`;
+    let h = `<b>${d.bags.length}</b> active bags from this source at ${esc($("lic").value)}.`;
+    if (d.elsewhere.length) h += ` ${d.elsewhere.length} more are on other licenses and can't be used: ${d.elsewhere.map(x => short(x.label) + " (" + x.license + ")").join(", ")}.`;
+    h += ` <span class="note">Mirror synced ${esc((d.mirror_synced || "").replace("T", " ").slice(0, 16))} UTC; a live check runs before sending.</span>`;
+    msg("srcmsg", d.bags.length ? "o" : "e", h);
+    $("loc").innerHTML = (d.locations || []).map(l => `<option ${l === "Production Room" ? "selected" : ""}>${esc(l)}</option>`).join("");
+    $("lasttags").textContent = d.last_tags ? "Last Consolidated packages here: " + d.last_tags.join(", ") : "";
+    $("match").disabled = !d.bags.length;
+  } catch (e) { msg("srcmsg", "e", esc(e.message)); }
+};
+
+function opts(sel, w) {
+  const used = new Set(S.rows.map(r => r.label).filter(Boolean));
+  const list = S.bags.filter(b => b.label === sel || !used.has(b.label))
+    .sort((a, b) => (w == null ? a.label.localeCompare(b.label) : Math.abs(a.qty - w) - Math.abs(b.qty - w) || a.label.localeCompare(b.label)));
+  return `<option value="">— pick —</option>` + list.map(b => `<option value="${b.label}" ${b.label === sel ? "selected" : ""}>${short(b.label)} · ${fmt(b.qty)} ${b.uom}</option>`).join("");
+}
+
+$("match").onclick = () => {
+  const ws = $("weights").value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean).map(Number);
+  if (ws.some(isNaN)) return msg("matchmsg", "e", "One of the weights isn't a number.");
+  const blank = Math.max(0, parseInt($("blank").value || "0", 10));
+  const used = new Set(); const rows = [];
+  const pool = [...S.bags].sort((a, b) => a.label.localeCompare(b.label));
+  ws.forEach(w => {
+    const exact = pool.filter(b => !used.has(b.label) && Math.abs(b.qty - w) < 0.05);
+    if (exact.length) { used.add(exact[0].label); rows.push({ w, label: exact[0].label, how: exact.length > 1 ? "dup" : "exact", n: exact.length }); }
+    else rows.push({ w, label: "", how: "none" });
+  });
+  for (let i = 0; i < blank; i++) { const b = pool.find(b => !used.has(b.label)); if (b) used.add(b.label); rows.push({ w: null, label: b ? b.label : "", how: "blank" }); }
+  S.rows = rows; S.verified = false; $("approvecard").style.display = "none";
+  render(); $("matchcard").style.display = "";
+};
+
+function render() {
+  const b = Object.fromEntries(S.bags.map(x => [x.label, x]));
+  $("rows").innerHTML = S.rows.map((r, i) => {
+    const bag = b[r.label];
+    let st = { exact: '<span class="tag ok">exact</span>', dup: `<span class="tag info">1 of ${r.n} same weight</span>`, none: '<span class="tag bad">no match — pick</span>', blank: '<span class="tag warn">no weight — assigned</span>', manual: '<span class="tag info">picked</span>' }[r.how];
+    if (bag && r.w != null && Math.abs(bag.qty - r.w) >= 0.05) st += ` <span class="tag warn">bag ${fmt(r.w)} ≠ tag ${fmt(bag.qty)}</span>`;
+    return `<tr><td>${i + 1}</td><td>${r.w == null ? "—" : fmt(r.w) + " lb"}</td><td><select data-i="${i}">${opts(r.label, r.w)}</select></td><td class="n">${bag ? fmt(bag.qty) : ""}</td><td>${st}</td></tr>`;
+  }).join("");
+  $("rows").querySelectorAll("select").forEach(s => s.onchange = e => { const r = S.rows[+e.target.dataset.i]; r.label = e.target.value; r.how = r.w == null ? "blank" : "manual"; S.verified = false; $("approvecard").style.display = "none"; render(); });
+  const chosen = S.rows.filter(r => b[r.label]);
+  const lb = chosen.reduce((a, r) => a + Number(b[r.label].qty), 0);
+  const missing = S.rows.length - chosen.length;
+  $("kpis").innerHTML = `<div class="kpi"><b>${S.rows.length}</b><span>bags</span></div><div class="kpi"><b>${fmt(lb)}</b><span>lb (METRC qty)</span></div><div class="kpi"><b>${fmt(lb * G, 2)}</b><span>grams</span></div><div class="kpi" style="border-color:${missing ? "var(--pink)" : "var(--green)"}"><b>${missing}</b><span>still to pick</span></div>`;
+  const dups = S.rows.filter(r => r.how === "dup").length;
+  msg("matchmsg", missing ? "e" : "i", missing ? `Pick a tag for the ${missing} red row(s) before continuing.` : (dups ? `${dups} weight(s) matched more than one bag; lowest tag used. Change a pick if you can read the tag front.` : ""));
+  $("verify").disabled = !!missing || !S.rows.length;
+}
+
+const tagFrom = v => { const d = String(v).replace(/\D/g, "").slice(-5); return d.length ? FD_PREFIX + d.padStart(5, "0") : ""; };
+function newTag() { return tagFrom($("newtag").value); }
+["newtag", "b_newtag"].forEach(id => $(id).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5); const t = tagFrom(e.target.value); $(id + "full").textContent = t ? "Full tag: " + t : ""; }));
+
+function payload() {
+  const b = Object.fromEntries(S.bags.map(x => [x.label, x]));
+  const lb = S.rows.reduce((a, r) => a + Number(b[r.label].qty), 0);
+  const unit = $("unit").value;
+  return [{ Tag: newTag(), Location: $("loc").value, Sublocation: null, Item: $("item").value.trim(),
+    Quantity: unit === "Grams" ? Math.round(lb * G * 100) / 100 : Math.round(lb * 100) / 100, UnitOfMeasure: unit,
+    PatientLicenseNumber: null, Note: $("pnote").value.trim() || null, IsProductionBatch: false, ProductionBatchNumber: null,
+    IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false, ActualDate: $("date").value,
+    Ingredients: S.rows.map(r => ({ Package: r.label, Quantity: Number(b[r.label].qty), UnitOfMeasure: b[r.label].uom === "lb" ? "Pounds" : b[r.label].uom === "g" ? "Grams" : b[r.label].uom })) }];
+}
+
+$("verify").onclick = async () => {
+  const t = newTag();
+  if (t.length !== 24) return msg("verifymsg", "e", "Enter the new tag.");
+  if (!$("date").value) return msg("verifymsg", "e", "Enter the package date.");
+  msg("verifymsg", "i", `Checking ${S.rows.length} bags and the new tag live in METRC…`);
+  try {
+    const labels = [...S.rows.map(r => r.label), t];
+    const ids = (await rq("verify_start", { labels: labels, license: $("lic").value }));
+    let res;
+    for (let k = 0; k < 20; k++) { await sleep(1500); res = (await rq("verify_result", { ids: ids.map(x => x.id) })); if (res.every(x => x.state === "done")) break; }
+    const b = Object.fromEntries(S.bags.map(x => [x.label, x]));
+    const probs = [];
+    res.forEach((x, i) => {
+      const lab = ids[i].label;
+      if (lab === t) { if (x.status === "200" && x.label) probs.push(`New tag ${t} is already in use (${esc(x.item)}).`); return; }
+      if (x.status !== "200" || !x.label) probs.push(`${short(lab)}: not found at this license (${esc(x.error || x.status)}).`);
+      else if (x.finished === "true") probs.push(`${short(lab)}: already finished.`);
+      else if (x.on_hold === "true") probs.push(`${short(lab)}: on hold.`);
+      else if (Math.abs(Number(x.qty) - Number(b[lab].qty)) > 0.001) probs.push(`${short(lab)}: METRC now shows ${x.qty} ${x.uom}, not ${b[lab].qty}.`);
+    });
+    if (probs.length) { S.verified = false; $("approvecard").style.display = "none"; return msg("verifymsg", "e", "Fix before sending:<br>" + probs.join("<br>")); }
+    S.verified = true; msg("verifymsg", "o", `All ${S.rows.length} bags are live, active and match. New tag ${t} is unused.`);
+    showApprove();
+  } catch (e) { msg("verifymsg", "e", esc(e.message)); }
+};
+
+function showApprove() {
+  const p = payload()[0];
+  $("summary").innerHTML = `<table><tr><th>New tag</th><th>Item</th><th class="n">Quantity</th><th>Location</th><th>Date</th><th>Bags finished</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n"><b>${fmt(p.Quantity, 2)}</b> ${p.UnitOfMeasure}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td><td>${p.Ingredients.length}</td></tr></table>`;
+  $("payload").textContent = JSON.stringify(payload(), null, 1);
+  $("okdate").textContent = p.ActualDate; $("ok").checked = false; $("send").disabled = true;
+  $("approvecard").style.display = ""; msg("sendmsg", "", "");
+}
+["newtag", "loc", "date", "item", "unit", "pnote"].forEach(id => $(id).addEventListener("input", () => { if (S.verified) { S.verified = false; $("approvecard").style.display = "none"; msg("verifymsg", "i", "Details changed; run the live check again."); } }));
+$("ok").onchange = () => $("send").disabled = !$("ok").checked || !S.verified;
+
+async function write(method, path, body, approval) {
+  const rid = (await rq("write", { method, path, license: $("lic").value, body, approval }));
+  for (let k = 0; k < 40; k++) { await sleep(1500); const r = (await rq("write_result", { rid: Number(rid) })); if (r.done) { let inner = {}; try { inner = JSON.parse(r.content); } catch (e) {} return { http: r.http, status: inner.status, body: inner.body ?? r.content, log: inner.log_id }; } }
+  throw new Error("No response from METRC write after 60 s — check METRC before retrying.");
+}
+
+$("send").onclick = async () => {
+  if (!S.verified || !$("ok").checked) return;
+  $("send").disabled = true; $("ok").disabled = true;
+  const p = payload(); const stamp = new Date().toISOString();
+  try {
+    msg("sendmsg", "i", "Creating package…");
+    const c = await write("POST", "/packages/v2/", p, `Alex approved via Consolidate Bags artifact ${stamp}: create ${p[0].Tag}`);
+    if (c.status !== 200) return msg("sendmsg", "e", `METRC refused the package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
+    msg("sendmsg", "i", "Package created. Finishing bags…");
+    const fin = p[0].Ingredients.map(x => ({ Label: x.Package, ActualDate: p[0].ActualDate }));
+    const f = await write("PUT", "/packages/v2/finish", fin, `Alex approved via Consolidate Bags artifact ${stamp}: finish ${fin.length} sources of ${p[0].Tag}`);
+    if (f.status !== 200) return msg("sendmsg", "e", `Package ${esc(p[0].Tag)} was created, but finishing the bags failed (HTTP ${f.status}). Finish them in METRC.<br><code>${esc(f.body)}</code>`);
+    msg("sendmsg", "i", "Done. Confirming live…");
+    const ids = (await rq("verify_start", { labels: [p[0].Tag], license: $("lic").value }));
+    let v; for (let k = 0; k < 10; k++) { await sleep(1500); v = (await rq("verify_result", { ids: [ids[0].id] }))[0]; if (v.state === "done") break; }
+    try { await rq("kick", { license: $("lic").value }); } catch (e) {}
+    msg("sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · ${esc(v?.location)}. ${fin.length} bags finished ${p[0].ActualDate}. Logged (write log #${c.log}, #${f.log}).`);
+  } catch (e) { msg("sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
+};
+
+/* ---------- Tabs ---------- */
+const PANES = { tabA: "paneA", tabB: "paneB", tabC: "paneC" };
+Object.keys(PANES).forEach(t => $(t).onclick = () => Object.entries(PANES).forEach(([k, p]) => { $(p).style.display = k === t ? "" : "none"; $(k).classList.toggle("on", k === t); }));
+
+/* ---------- Tab B: tagged bags ---------- */
+const B = { bags: [], verified: false };
+$("b_date").value = $("date").value;
+const toG = (q, u) => u === "lb" ? q * G : u === "kg" ? q * 1000 : u === "oz" ? q * 28.349523 : q;
+const metrcUom = u => ({ lb: "Pounds", g: "Grams", kg: "Kilograms", oz: "Ounces" }[u] || u);
+$("b_mode").onchange = () => {
+  const m = $("b_mode").value;
+  $("b_awrap").style.display = m === "tags" ? "none" : ""; $("b_lwrap").style.display = m === "tags" ? "" : "none";
+  $("b_bwrap").style.display = m === "range" ? "" : "none";
+  $("b_alabel").textContent = { manifest: "Manifest # (last digits ok)", source: "Source package tag (last digits ok)", range: "Start tag (last digits ok)" }[m] || "";
+};
+function bInvalidate() { if (B.verified) { B.verified = false; $("b_approvecard").style.display = "none"; msg("b_verifymsg", "i", "Batch changed; run the live check again."); } }
+$("b_clear").onclick = () => { B.bags = []; bInvalidate(); bRender(); msg("b_addmsg", "", ""); };
+$("b_add").onclick = async () => {
+  const m = $("b_mode").value, lic = $("b_lic").value;
+  const a = m === "tags" ? $("b_list").value : $("b_a").value.trim(), b = $("b_b").value.trim();
+  if (!a || (m === "range" && !b)) return msg("b_addmsg", "e", "Fill in the field(s) first.");
+  if (B.bags.length && B.lic && B.lic !== lic) return msg("b_addmsg", "e", `This batch is on ${B.lic}. Clear it to switch license.`);
+  msg("b_addmsg", "i", "Looking up…");
+  try {
+    const d = (await rq("bags", { mode: m, a: a, b: m === "range" ? b : null, license: lic }));
+    B.lic = lic;
+    const have = new Set(B.bags.map(x => x.label)); let added = 0, skipped = 0;
+    d.bags.forEach(x => { if (have.has(x.label)) { skipped++; return; } B.bags.push({ ...x, use: true, take: Number(x.qty) }); added++; });
+    let h = `<b>${esc(d.info || "")}</b>: added ${added} bag(s)` + (skipped ? `, ${skipped} already in batch` : "") + ".";
+    const away = d.bags.filter(x => x.license !== lic || x.status !== "active" || x.finished);
+    if (away.length) h += ` ${away.length} aren't active at ${esc(lic)} and are left unticked.`;
+    if (d.not_in_mirror.length) h += ` ${d.not_in_mirror.length} tag(s) on it aren't in METRC Command yet (not received?): ${d.not_in_mirror.map(short).join(", ")}.`;
+    if (/NOT RECEIVED/.test(d.info || "")) h += " <b>Receive this manifest in METRC first.</b>";
+    B.bags.forEach(x => { if (x.license !== lic || x.status !== "active" || x.finished) x.use = false; });
+    msg("b_addmsg", added ? "o" : "e", h + ` <span class="note">Mirror synced ${esc((d.mirror_synced || "").replace("T", " ").slice(0, 16))} UTC.</span>`);
+    bInvalidate(); bRender();
+  } catch (e) { msg("b_addmsg", "e", esc(e.message)); }
+};
+function bRender() {
+  $("b_listcard").style.display = B.bags.length ? "" : "none";
+  $("b_rows").innerHTML = B.bags.map((x, i) => {
+    let st = x.license !== B.lic ? `<span class="tag bad">at ${esc(x.license)}</span>` : x.finished ? '<span class="tag bad">finished</span>' : x.status !== "active" ? `<span class="tag bad">${esc(x.status)}</span>` : x.on_hold ? '<span class="tag bad">on hold</span>' : '<span class="tag ok">active</span>';
+    if (x.use && x.take < Number(x.qty)) st += ' <span class="tag warn">partial · not finished</span>';
+    return `<tr><td><input type="checkbox" data-u="${i}" ${x.use ? "checked" : ""} style="width:auto"></td><td>${esc(x.label)}</td><td>${esc(x.item)}</td><td>${esc(x.location || "")}</td><td class="n">${fmt(x.qty, 2)} ${esc(x.uom)}</td><td class="n"><input class="use" data-t="${i}" value="${x.take}"> ${esc(x.uom)}</td><td>${st}</td></tr>`;
+  }).join("");
+  $("b_rows").querySelectorAll("[data-u]").forEach(c => c.onchange = e => { B.bags[+e.target.dataset.u].use = e.target.checked; bInvalidate(); bRender(); });
+  $("b_rows").querySelectorAll("[data-t]").forEach(c => c.onchange = e => { const x = B.bags[+e.target.dataset.t]; let v = Number(e.target.value); if (!(v > 0)) v = Number(x.qty); x.take = Math.min(v, Number(x.qty)); bInvalidate(); bRender(); });
+  const sel = B.bags.filter(x => x.use);
+  const g = sel.reduce((a, x) => a + toG(x.take, x.uom), 0);
+  const items = [...new Set(sel.map(x => x.item))];
+  $("b_kpis").innerHTML = `<div class="kpi"><b>${sel.length}</b><span>bags used</span></div><div class="kpi"><b>${fmt(g, 2)}</b><span>grams</span></div><div class="kpi"><b>${fmt(g / G, 2)}</b><span>lb</span></div><div class="kpi"><b>${sel.filter(x => x.take >= Number(x.qty)).length}</b><span>to be finished</span></div>`;
+  msg("b_listmsg", "i", items.length > 1 ? `Mixing ${items.length} items: ${items.map(esc).join(", ")}.` : "");
+  $("b_verify").disabled = !sel.length;
+}
+function bNewTag() { return tagFrom($("b_newtag").value); }
+function bPayload() {
+  const sel = B.bags.filter(x => x.use); const unit = $("b_unit").value;
+  const g = sel.reduce((a, x) => a + toG(x.take, x.uom), 0);
+  return [{ Tag: bNewTag(), Location: $("b_loc").value, Sublocation: null, Item: $("b_item").value.trim(),
+    Quantity: unit === "Grams" ? Math.round(g * 100) / 100 : Math.round(g / G * 100) / 100, UnitOfMeasure: unit,
+    PatientLicenseNumber: null, Note: $("b_note").value.trim() || null, IsProductionBatch: false, ProductionBatchNumber: null,
+    IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false, ActualDate: $("b_date").value,
+    Ingredients: sel.map(x => ({ Package: x.label, Quantity: x.take, UnitOfMeasure: metrcUom(x.uom) })) }];
+}
+["b_newtag", "b_loc", "b_date", "b_item", "b_unit", "b_note"].forEach(id => $(id).addEventListener("input", bInvalidate));
+$("b_verify").onclick = async () => {
+  const t = bNewTag(); const sel = B.bags.filter(x => x.use);
+  if (t.length !== 24) return msg("b_verifymsg", "e", "Enter the new tag.");
+  if (!$("b_date").value) return msg("b_verifymsg", "e", "Enter the package date.");
+  msg("b_verifymsg", "i", `Checking ${sel.length} bags and the new tag live in METRC…`);
+  try {
+    const labels = [...sel.map(x => x.label), t];
+    const ids = (await rq("verify_start", { labels: labels, license: B.lic }));
+    let res; for (let k = 0; k < 20; k++) { await sleep(1500); res = (await rq("verify_result", { ids: ids.map(x => x.id) })); if (res.every(x => x.state === "done")) break; }
+    const by = Object.fromEntries(sel.map(x => [x.label, x])); const probs = [];
+    res.forEach((x, i) => {
+      const lab = ids[i].label;
+      if (lab === t) { if (x.status === "200" && x.label) probs.push(`New tag ${t} is already in use (${esc(x.item)}).`); return; }
+      const want = by[lab];
+      if (x.status !== "200" || !x.label) probs.push(`${short(lab)}: not at ${esc(B.lic)} (not received, or moved).`);
+      else if (x.finished === "true") probs.push(`${short(lab)}: already finished.`);
+      else if (x.on_hold === "true") probs.push(`${short(lab)}: on hold.`);
+      else { const live = Number(x.qty); if (live + 1e-9 < want.take) probs.push(`${short(lab)}: METRC has ${x.qty} ${x.uom}, less than the ${want.take} you're taking.`); else if (Math.abs(live - Number(want.qty)) > 0.001) { want.qty = live; if (want.take > live) want.take = live; } }
+    });
+    if (probs.length) { B.verified = false; $("b_approvecard").style.display = "none"; return msg("b_verifymsg", "e", "Fix before sending:<br>" + probs.join("<br>")); }
+    B.verified = true; bRender(); msg("b_verifymsg", "o", `All ${sel.length} bags are live at ${esc(B.lic)}, active and hold enough. New tag ${t} is unused.`);
+    const p = bPayload()[0];
+    $("b_summary").innerHTML = `<table><tr><th>New tag</th><th>Item</th><th class="n">Quantity</th><th>Location</th><th>Date</th><th>Bags finished</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n"><b>${fmt(p.Quantity, 2)}</b> ${p.UnitOfMeasure}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td><td>${sel.filter(x => x.take >= Number(x.qty)).length} of ${sel.length}</td></tr></table>`;
+    $("b_payload").textContent = JSON.stringify(bPayload(), null, 1);
+    $("b_okdate").textContent = p.ActualDate; $("b_ok").checked = false; $("b_ok").disabled = false; $("b_send").disabled = true;
+    $("b_approvecard").style.display = ""; msg("b_sendmsg", "", "");
+  } catch (e) { msg("b_verifymsg", "e", esc(e.message)); }
+};
+$("b_ok").onchange = () => $("b_send").disabled = !$("b_ok").checked || !B.verified;
+async function bWrite(method, path, body, approval) {
+  const rid = (await rq("write", { method, path, license: B.lic, body, approval }));
+  for (let k = 0; k < 40; k++) { await sleep(1500); const r = (await rq("write_result", { rid: Number(rid) })); if (r.done) { let inner = {}; try { inner = JSON.parse(r.content); } catch (e) {} return { status: inner.status, body: inner.body ?? r.content, log: inner.log_id }; } }
+  throw new Error("No response from METRC write after 60 s — check METRC before retrying.");
+}
+$("b_send").onclick = async () => {
+  if (!B.verified || !$("b_ok").checked) return;
+  $("b_send").disabled = true; $("b_ok").disabled = true;
+  const p = bPayload(); const stamp = new Date().toISOString();
+  const full = B.bags.filter(x => x.use && x.take >= Number(x.qty)).map(x => ({ Label: x.label, ActualDate: p[0].ActualDate }));
+  try {
+    msg("b_sendmsg", "i", "Creating package…");
+    const c = await bWrite("POST", "/packages/v2/", p, `Alex approved via Consolidate Bags (tagged) ${stamp}: create ${p[0].Tag}`);
+    if (c.status !== 200) return msg("b_sendmsg", "e", `METRC refused the package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
+    let f = { status: 200, log: "—" };
+    if (full.length) { msg("b_sendmsg", "i", "Package created. Finishing bags…"); f = await bWrite("PUT", "/packages/v2/finish", full, `Alex approved via Consolidate Bags (tagged) ${stamp}: finish ${full.length} sources of ${p[0].Tag}`); }
+    if (f.status !== 200) return msg("b_sendmsg", "e", `Package ${esc(p[0].Tag)} was created, but finishing failed (HTTP ${f.status}). Finish them in METRC.<br><code>${esc(f.body)}</code>`);
+    const ids = (await rq("verify_start", { labels: [p[0].Tag], license: B.lic }));
+    let v; for (let k = 0; k < 10; k++) { await sleep(1500); v = (await rq("verify_result", { ids: [ids[0].id] }))[0]; if (v.state === "done") break; }
+    try { await rq("kick", { license: B.lic }); } catch (e) {}
+    msg("b_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · ${esc(v?.location)}. ${full.length} bag(s) finished ${p[0].ActualDate}. Logged (write log #${c.log}, #${f.log}).`);
+  } catch (e) { msg("b_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
+};
+
+/* ---------- Tab C: decarbed crude + test sample ---------- */
+const C = { src: null, verified: false, lic: "404R-00301" };
+["c_date", "t_date"].forEach(id => $(id).value = $("date").value);
+["c_src", "c_newtag", "t_src", "t_newtag"].forEach(id => $(id).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5); const t = tagFrom(e.target.value); $(id + "full").textContent = t ? "Full tag: " + t : ""; }));
+async function live(labels) {
+  const ids = (await rq("verify_start", { labels: labels, license: C.lic }));
+  let res; for (let k = 0; k < 20; k++) { await sleep(1500); res = (await rq("verify_result", { ids: ids.map(x => x.id) })); if (res.every(x => x.state === "done")) break; }
+  return res;
+}
+async function cWrite(method, path, body, approval) {
+  const rid = (await rq("write", { method, path, license: C.lic, body, approval }));
+  for (let k = 0; k < 40; k++) { await sleep(1500); const r = (await rq("write_result", { rid: Number(rid) })); if (r.done) { let inner = {}; try { inner = JSON.parse(r.content); } catch (e) {} return { status: inner.status, body: inner.body ?? r.content, log: inner.log_id }; } }
+  throw new Error("No response from METRC write after 60 s — check METRC before retrying.");
+}
+const cInv = () => { C.verified = false; $("c_approve").style.display = "none"; };
+["c_newtag", "c_out", "c_item", "c_loc", "c_date", "c_note"].forEach(id => $(id).addEventListener("input", cInv));
+const yieldTxt = () => { const tk = Number($("c_take").value), o = Number($("c_out").value); $("c_yield").textContent = tk > 0 && o > 0 ? `Yield ${fmt(100 * o / tk, 2)}% (${fmt(o, 1)} g crude from ${fmt(tk, 1)} g)` : ""; };
+["c_take", "c_out"].forEach(id => $(id).addEventListener("input", yieldTxt));
+$("c_load").onclick = async () => {
+  const t = tagFrom($("c_src").value); if (!t) return msg("c_srcmsg", "e", "Enter the consolidated package's last 5 digits.");
+  msg("c_srcmsg", "i", "Looking it up live in METRC…");
+  try {
+    const x = (await live([t]))[0];
+    if (x.status !== "200" || !x.label) { C.src = null; $("c_verify").disabled = true; return msg("c_srcmsg", "e", `${t} isn't at FD Production.`); }
+    C.src = x; cInv();
+    $("c_srcinfo").innerHTML = `<b>${esc(x.item)}</b> · ${fmt(x.qty, 2)} ${esc(x.uom)} · ${esc(x.location)}<br><span class="note">Use-by ${esc(x.use_by || "—")} · lab ${esc(x.lab || "")}</span>`;
+    $("c_take").value = x.qty; if (!$("c_note").value) $("c_note").value = x.note || "";
+    const bad = x.finished === "true" ? "It's already finished." : x.on_hold === "true" ? "It's on hold." : Number(x.qty) <= 0 ? "It's empty." : "";
+    msg("c_srcmsg", bad ? "e" : "o", bad || `Found. All ${fmt(x.qty, 2)} ${esc(x.uom)} will be used and the package finished.`);
+    $("c_verify").disabled = !!bad; yieldTxt();
+  } catch (e) { msg("c_srcmsg", "e", esc(e.message)); }
+};
+function cPayload() {
+  const n = $("c_note").value.trim();
+  return [{ Tag: tagFrom($("c_newtag").value), Location: $("c_loc").value, Sublocation: null, Item: $("c_item").value.trim(),
+    Quantity: Number($("c_out").value), UnitOfMeasure: "Grams", PatientLicenseNumber: null, Note: n || null,
+    IsProductionBatch: false, ProductionBatchNumber: null, IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false,
+    ActualDate: $("c_date").value, Ingredients: [{ Package: C.src.label, Quantity: Number($("c_take").value), UnitOfMeasure: C.src.uom }] }];
+}
+$("c_verify").onclick = async () => {
+  const nt = tagFrom($("c_newtag").value), take = Number($("c_take").value), out = Number($("c_out").value);
+  if (!C.src) return msg("c_verifymsg", "e", "Look up the consolidated package first.");
+  if (!nt) return msg("c_verifymsg", "e", "Enter the new crude tag.");
+  if (!(take > 0) || !(out > 0)) return msg("c_verifymsg", "e", "Enter the amount taken and the crude weight out.");
+  if (!$("c_date").value) return msg("c_verifymsg", "e", "Enter the package date.");
+  msg("c_verifymsg", "i", "Checking live in METRC…");
+  try {
+    const [s, n] = await live([C.src.label, nt]); const probs = [];
+    if (s.status !== "200" || s.finished === "true") probs.push("Consolidated package is no longer active.");
+    else if (Number(s.qty) + 1e-9 < take) probs.push(`Consolidated package only has ${s.qty} ${s.uom}.`);
+    if (n.status === "200" && n.label) probs.push(`New tag ${nt} is already in use.`);
+    if (out > take && s.uom === "Grams") probs.push("Crude out is more than consolidated in — check the numbers.");
+    const full = Math.abs(Number(s.qty) - take) < 0.001;
+    if (!full) { $("c_take").value = s.qty; probs.push(`Consolidated package changed to ${s.qty} ${s.uom} since lookup — updated; check the crude weight and run the check again.`); }
+    if (probs.length) { cInv(); return msg("c_verifymsg", "e", probs.join("<br>")); }
+    C.src = s; C.verified = true; msg("c_verifymsg", "o", "All good — consolidated package is live and the new tag is unused.");
+    const p = cPayload()[0];
+    $("c_summary").innerHTML = `<table><tr><th>New crude tag</th><th>Item</th><th class="n">Out</th><th>From</th><th class="n">In</th><th class="n">Yield</th><th>Location</th><th>Date</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n"><b>${fmt(out, 2)}</b> g</td><td>${esc(C.src.label)}</td><td class="n">${fmt(take, 2)} ${esc(C.src.uom)}</td><td class="n">${C.src.uom === "Grams" ? fmt(100 * out / take, 2) + "%" : ""}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td></tr></table>`;
+    $("c_payload").textContent = JSON.stringify(cPayload(), null, 1);
+    $("c_okfin").textContent = " and finishing " + C.src.label + " (all " + fmt(take, 2) + " " + C.src.uom + " used), dated " + p.ActualDate;
+    $("c_ok").checked = false; $("c_ok").disabled = false; $("c_send").disabled = true; $("c_approve").style.display = ""; msg("c_sendmsg", "", "");
+  } catch (e) { msg("c_verifymsg", "e", esc(e.message)); }
+};
+$("c_ok").onchange = () => $("c_send").disabled = !$("c_ok").checked || !C.verified;
+$("c_send").onclick = async () => {
+  if (!C.verified || !$("c_ok").checked) return;
+  $("c_send").disabled = true; $("c_ok").disabled = true;
+  const p = cPayload(); const stamp = new Date().toISOString();
+  try {
+    msg("c_sendmsg", "i", "Creating decarbed crude…");
+    const c = await cWrite("POST", "/packages/v2/", p, `Alex approved via Consolidate Bags (crude) ${stamp}: create ${p[0].Tag} from ${C.src.label}`);
+    if (c.status !== 200) return msg("c_sendmsg", "e", `METRC refused the crude package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
+    let f = { status: 200, log: "—" };
+    { msg("c_sendmsg", "i", "Crude created. Finishing consolidated package…"); f = await cWrite("PUT", "/packages/v2/finish", [{ Label: C.src.label, ActualDate: p[0].ActualDate }], `Alex approved via Consolidate Bags (crude) ${stamp}: finish ${C.src.label}`); }
+    if (f.status !== 200) return msg("c_sendmsg", "e", `Crude ${esc(p[0].Tag)} was created, but finishing ${esc(C.src.label)} failed (HTTP ${f.status}). Finish it in METRC.<br><code>${esc(f.body)}</code>`);
+    const v = (await live([p[0].Tag]))[0];
+    try { await rq("kick", { license: C.lic }); } catch (e) {}
+    msg("c_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · ${esc(v?.location)} · use-by ${esc(v?.use_by || "—")}. Consolidated package finished. Logged (#${c.log}, #${f.log}). Step 2 is filled in for a test sample.`);
+    $("t_src").value = p[0].Tag.slice(-5); $("t_srcfull").textContent = "Full tag: " + p[0].Tag; $("t_note").value = p[0].Note || ""; $("t_batch").value = p[0].Quantity; tCalc();
+  } catch (e) { msg("c_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
+};
+const T = { verified: false, src: null };
+const tInv = () => { T.verified = false; $("t_approve").style.display = "none"; };
+["t_src", "t_newtag", "t_qty", "t_date", "t_loc", "t_note"].forEach(id => $(id).addEventListener("input", tInv));
+
+/* ---- test sample: tests + MED weight ---- */
+const TESTS = [
+ ["Potency (Inhaled Product)", "4444, 4446, 4448 (Kaycha)", "—", 1],
+ ["Pesticides", "every FD sample (4401, 4444, 4446, 4448)", "Required", 1],
+ ["Elemental Impurities", "4401, 4448", "Required", 1],
+ ["Residual Solvents", "4401, 4448", "Required", 1],
+ ["Microbial Contaminant", "only if source biomass failed microbials", "Only if remediated / untested wet plant", 0],
+ ["Water Activity", "never", "Not required", 0],
+ ["R&D Testing", "never", "—", 0],
+ ["Mycotoxin", "never", "Only if remediated / untested wet plant", 0],
+ ["Microbial Contaminant For Remediated Concentrates Only", "never", "Only remediated", 0],
+ ["Potency (Oral Consumption, Skin & Body Products)", "never", "—", 0],
+ ["Microbial Contaminant For Edible/Topical Products Only", "never", "—", 0]];
+const MED_REQ = ["Residual Solvents", "Elemental Impurities", "Pesticides"];
+const CONC_TABLE = [[453.5, 5, 1.25], [907.1, 8, 2.00], [2267.9, 15, 3.75], [6803.8, 22, 5.50], [22679.6, 33, 8.25], [45359.2, 43, 10.75], [113398.0, 53, 13.25], [Infinity, 80, 20.00]];
+let LABG = {}; try { LABG = JSON.parse(localStorage.getItem("fd_lab_grams") || "{}"); } catch (e) {}
+TESTS.forEach(([n, h, m, d], i) => { const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input type="checkbox" class="tt" data-n="${esc(n)}" style="width:auto"${d ? " checked" : ""}></td><td>${esc(n)}</td><td class="note">${esc(h)}</td><td class="note">${esc(m)}</td><td class="n"><input class="use lg" data-n="${esc(n)}" inputmode="decimal" value="${LABG[n] ?? ""}"></td>`;
+  $("t_tests").appendChild(tr); });
+const selTests = () => [...document.querySelectorAll(".tt")].filter(x => x.checked).map(x => x.dataset.n);
+const setTests = list => { document.querySelectorAll(".tt").forEach(x => x.checked = list.includes(x.dataset.n)); tInv(); tCalc(); };
+$("t_pUsual").onclick = () => setTests(TESTS.filter(t => t[3]).map(t => t[0]));
+$("t_pPP").onclick = () => setTests(["Potency (Inhaled Product)", "Pesticides"]);
+$("t_pMed").onclick = () => setTests(MED_REQ);
+$("t_pNone").onclick = () => setTests([]);
+let tManual = false;
+function tCalc() {
+  const b = Number($("t_batch").value), sel = selTests();
+  if (!(b > 0)) { $("t_calc").innerHTML = "Enter the crude batch size to get the MED minimum sample weight."; return; }
+  const [, inc, min] = CONC_TABLE.find(r => b <= r[0]);
+  const lab = sel.reduce((a, n) => a + (Number(LABG[n]) || 0), 0);
+  const need = Math.ceil(Math.max(min, lab) / 0.25 - 1e-9) * 0.25;
+  if (!tManual) $("t_qty").value = need.toFixed(2);
+  const miss = MED_REQ.filter(n => !sel.includes(n));
+  const cur = Number($("t_qty").value);
+  $("t_calc").innerHTML = `Batch ${fmt(b, 1)} g (${fmt(b / G, 2)} lb) → MED minimum <b>${inc} increments × 0.25 g = ${min.toFixed(2)} g</b>` +
+    (lab ? ` · lab needs ${fmt(lab, 2)} g for the ${sel.length} tests picked` : "") + ` · sample <b>${fmt(cur, 2)} g</b>` +
+    (cur + 1e-9 < min ? ` <span class="tag bad">below MED minimum</span>` : "") +
+    (!sel.length ? ` <span class="tag bad">no tests picked</span>` : miss.length && !(sel.length === 1 && sel[0] === "R&D Testing") ? ` <span class="tag warn">missing MED-required: ${esc(miss.join(", "))}</span>` : "");
+}
+document.addEventListener("input", e => { if (e.target.classList.contains("lg")) { const v = e.target.value.trim(); if (v) LABG[e.target.dataset.n] = v; else delete LABG[e.target.dataset.n]; try { localStorage.setItem("fd_lab_grams", JSON.stringify(LABG)); } catch (x) {} tInv(); tCalc(); } });
+document.addEventListener("change", e => { if (e.target.classList.contains("tt")) { tInv(); tCalc(); } });
+$("t_batch").addEventListener("input", () => { tManual = false; tCalc(); });
+$("t_qty").addEventListener("input", () => { tManual = true; tCalc(); });
+$("t_pv").addEventListener("change", () => tInv());
+
+/* ---- process validation tracker (N1 app: test_products / test_results) ---- */
+const PV_PRODUCT = "Decarbed Crude (Bailey)", ALEX_UID = "f3e3776d-02fd-4dc9-873d-4265fa524501", PV_WINDOW = 7;
+const PV_MAP = { metals: "Elemental Impurities", pesticides: "Pesticides", rsa: "Residual Solvents", microbial: "Microbial Contaminant" };
+const PV = { pid: null, rows: [], loaded: false, userTouched: false, microFail: false };
+const pvActive = () => PV.rows.filter(r => r.test_type !== "microbial" || PV.microFail);
+const addDays = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const dayDiff = (a, b) => Math.round((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
+async function pvLoad() {
+  $("t_pvinfo").innerHTML = `<span class="tag warn">Web version</span> The N1 Process Validation tracker isn't connected here. Check it in the N1 app (Decarbed Crude (Bailey) is due 30 days after the last sample), tick process validation if one is due, and log the sample on the N1 Process Validation page after it's created.`;
+}
+function pvDueTypes() {
+  const sd = $("t_date").value || $("date").value;
+  return pvActive().map(r => { const due = r.last_sample ? addDays(r.last_sample, 30) : null; return { ...r, due, left: due ? dayDiff(due, sd) : -1 }; });
+}
+function pvApply() {
+  if (!PV.loaded) return;
+  const rows = pvDueTypes(), dueRows = rows.filter(r => r.left <= PV_WINDOW);
+  $("t_pvinfo").innerHTML = `<b>N1 Process Validation tracker — ${esc(PV_PRODUCT)}</b> (due 30 days after last sample, Rule 4-230(H); auto-selects within ${PV_WINDOW} days of due). ${PV.microFail ? '<span class="tag bad">Source biomass failed microbials — microbial included</span>' : "Microbial left out (only sent when source biomass fails microbials)."}<br>` +
+    rows.map(r => `${esc(PV_MAP[r.test_type] || r.test_type)}: last ${esc(r.last_sample || "never")} → due ${esc(r.due || "now")} <span class="tag ${r.left < 0 ? "bad" : r.left <= PV_WINDOW ? "warn" : "ok"}">${r.left < 0 ? "overdue" : r.left <= PV_WINDOW ? r.left + " days left" : r.left + " days"}</span>`).join(" · ");
+  if (PV.userTouched) return;
+  $("t_pv").checked = dueRows.length > 0;
+  if (dueRows.length) { const want = new Set([...selTests(), ...dueRows.map(r => PV_MAP[r.test_type]).filter(Boolean)]); document.querySelectorAll(".tt").forEach(x => x.checked = want.has(x.dataset.n)); tCalc(); }
+}
+function pvRowsToLog() {
+  if (!$("t_pv").checked || !PV.loaded) return [];
+  const sel = selTests(); return pvActive().filter(r => sel.includes(PV_MAP[r.test_type])).map(r => r.test_type);
+}
+function pvSql(tag) {
+  const types = pvRowsToLog(); if (!types.length) return "";
+  const sd = $("t_date").value, lab = $("t_lab").value.trim();
+  return `insert into public.test_results (product_id, test_type, sample_date, lab, notes, batch_ref, updated_by) values\n` +
+    types.map(t => ` (${lit(PV.pid)}, ${lit(t)}, ${lit(sd)}, ${lit(lab)}, 'Monthly', ${lit(tag)}, ${lit(ALEX_UID)})`).join(",\n") + ";";
+}
+$("t_pv").addEventListener("change", () => { PV.userTouched = true; });
+$("t_date").addEventListener("input", () => { pvApply(); });
+$("t_lab").addEventListener("input", () => tInv());
+pvLoad();
+function tPayload() {
+  const n = $("t_note").value.trim();
+  return [{ Tag: tagFrom($("t_newtag").value), Location: $("t_loc").value, Sublocation: null, Item: T.src.item,
+    Quantity: Number($("t_qty").value), UnitOfMeasure: "Grams", PatientLicenseNumber: null, Note: n || null,
+    IsProductionBatch: false, ProductionBatchNumber: null, IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false,
+    IsProcessValidationTestingSample: $("t_pv").checked, RequiredLabTestBatches: selTests(),
+    ActualDate: $("t_date").value, Ingredients: [{ Package: T.src.label, Quantity: Number($("t_qty").value), UnitOfMeasure: "Grams" }] }];
+}
+$("t_verify").onclick = async () => {
+  const st = tagFrom($("t_src").value), nt = tagFrom($("t_newtag").value), qty = Number($("t_qty").value);
+  if (!st || !nt) return msg("t_verifymsg", "e", "Enter the crude tag and the sample tag.");
+  if (!(qty > 0)) return msg("t_verifymsg", "e", "Enter the sample amount.");
+  if (!selTests().length) return msg("t_verifymsg", "e", "Pick at least one test.");
+  msg("t_verifymsg", "i", "Checking live in METRC…");
+  try {
+    const [s, n] = await live([st, nt]); const probs = [];
+    if (s.status !== "200" || !s.label) probs.push(`${st} isn't at FD Production.`);
+    else { if (s.finished === "true") probs.push("Crude package is finished."); if (s.uom !== "Grams") probs.push(`Crude is in ${s.uom}; expected Grams.`); if (Number(s.qty) < qty) probs.push(`Crude only has ${s.qty} g.`); if (!/crude/i.test(s.item || "")) probs.push(`${st} is ${s.item}, not decarbed crude.`); }
+    if (n.status === "200" && n.label) probs.push(`Sample tag ${nt} is already in use.`);
+    if (probs.length) { tInv(); return msg("t_verifymsg", "e", probs.join("<br>")); }
+    T.src = s; T.verified = true; if (!$("t_note").value) $("t_note").value = s.note || "";
+    try { const labels = [s.label, C.src?.label].filter(Boolean);
+      const mf = (await rq("micro_fail", { labels }));
+      if (mf !== PV.microFail) { PV.microFail = mf; if (mf) { document.querySelectorAll(".tt").forEach(x => { if (x.dataset.n === "Microbial Contaminant") x.checked = true; }); tCalc(); } pvApply(); }
+    } catch (e) {}
+    if (!$("t_batch").value) { $("t_batch").value = s.qty; tCalc(); if (!tManual && Number($("t_qty").value) !== qty) { tInv(); return msg("t_verifymsg", "i", `Batch size filled from the crude (${fmt(s.qty, 1)} g); sample set to ${$("t_qty").value} g. Check it and run the check again.`); } }
+    msg("t_verifymsg", "o", `Crude ${esc(st)} has ${fmt(s.qty, 2)} g; sample tag is unused.`);
+    const p = tPayload()[0];
+    $("t_summary").innerHTML = `<table><tr><th>Sample tag</th><th>Item</th><th class="n">Amount</th><th>From crude</th><th class="n">Crude after</th><th>Location</th><th>Date</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)} (testing sample${p.IsProcessValidationTestingSample ? ", process validation" : ""})<br><span class="note">${esc(p.RequiredLabTestBatches.join(" · "))}</span></td><td class="n"><b>${fmt(qty, 2)}</b> g</td><td>${esc(s.label)}</td><td class="n">${fmt(Number(s.qty) - qty, 2)} g</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td></tr></table>`;
+    $("t_payload").textContent = JSON.stringify(tPayload(), null, 1);
+    const ps = pvSql(p.Tag); $("t_trk").style.display = ps ? "" : "none"; $("t_trksql").textContent = ps; $("t_oktrk").textContent = ps ? " and logging it in the N1 Process Validation tracker" : "";
+    if ($("t_pv").checked && !ps) msg("t_verifymsg", "i", "Process validation is ticked but none of the tracker's tests (metals, pesticides, RSA, microbial) are selected, so nothing will be logged in the tracker.");
+    $("t_ok").checked = false; $("t_ok").disabled = false; $("t_send").disabled = true; $("t_approve").style.display = ""; msg("t_sendmsg", "", "");
+  } catch (e) { msg("t_verifymsg", "e", esc(e.message)); }
+};
+$("t_ok").onchange = () => $("t_send").disabled = !$("t_ok").checked || !T.verified;
+$("t_send").onclick = async () => {
+  if (!T.verified || !$("t_ok").checked) return;
+  $("t_send").disabled = true; $("t_ok").disabled = true;
+  const p = tPayload(); const stamp = new Date().toISOString();
+  try {
+    msg("t_sendmsg", "i", "Creating test sample…");
+    const c = await cWrite("POST", "/packages/v2/testing", p, `Alex approved via Consolidate Bags (test sample) ${stamp}: create ${p[0].Tag} from ${T.src.label}`);
+    if (c.status !== 200) return msg("t_sendmsg", "e", `METRC refused the test sample (HTTP ${c.status}).<br><code>${esc(c.body)}</code>`);
+    let trk = "";
+    const ps = pvSql(p[0].Tag);
+    if (ps) { try { const w = []; if (!(w[0]?.n > 0)) throw new Error("no rows inserted"); trk = ` Logged ${pvRowsToLog().length} tests in the N1 Process Validation tracker (sample ${p[0].ActualDate}); next due ${addDays(p[0].ActualDate, 30)}.`; PV.userTouched = false; pvLoad(); }
+      catch (e) { trk = ` <span class="tag bad">METRC sample created, but the N1 tracker write failed — add it on the Process Validation page.</span> ${esc(e.message).slice(0, 160)}`; } }
+    const [v, cr] = await live([p[0].Tag, T.src.label]);
+    try { await rq("kick", { license: C.lic }); } catch (e) {}
+    msg("t_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · testing sample: ${esc(v?.testing_sample)} · process validation: ${esc(v?.process_validation)}${String(v?.process_validation) !== String(p[0].IsProcessValidationTestingSample) ? ' <span class="tag bad">doesn\'t match what was sent — fix in METRC</span>' : ""}. Lab tests requested: ${esc(p[0].RequiredLabTestBatches.join(", "))} — confirm they show on the sample in METRC. Crude ${esc(T.src.label)} now ${esc(cr?.qty)} g. Logged (#${c.log}).${trk}`);
+  } catch (e) { msg("t_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
+};
+tCalc();
+</script>
+</body></html>
