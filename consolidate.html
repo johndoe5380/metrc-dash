@@ -363,14 +363,27 @@ $("b_mode").onchange = () => {
 };
 function bInvalidate() { if (B.verified) { B.verified = false; $("b_approvecard").style.display = "none"; msg("b_verifymsg", "i", "Batch changed; run the live check again."); } }
 $("b_clear").onclick = () => { B.bags = []; bInvalidate(); bRender(); msg("b_addmsg", "", ""); };
-$("b_add").onclick = async () => {
+/* Real-time check: if bags look not-yet-received, re-pull only packages changed since the last sync at this
+   license (2-4 METRC calls, throttled to once a minute server-side), then look them up again. */
+async function bRefresh(lic) {
+  const r = await rq("refresh", { license: lic });
+  if (!r.started) return false;
+  for (let k = 0; k < 25; k++) { await sleep(2000); const s = await rq("refresh_status", { license: lic, since: r.since }); if (s.done) return true; }
+  return false;
+}
+$("b_add").onclick = async (ev, retried) => {
   const m = $("b_mode").value, lic = $("b_lic").value;
   const a = m === "tags" ? $("b_list").value : $("b_a").value.trim(), b = $("b_b").value.trim();
   if (!a || (m === "range" && !b)) return msg("b_addmsg", "e", "Fill in the field(s) first.");
   if (B.bags.length && B.lic && B.lic !== lic) return msg("b_addmsg", "e", `This batch is on ${B.lic}. Clear it to switch license.`);
   msg("b_addmsg", "i", "Looking up…");
   try {
-    const d = (await rq("bags", { mode: m, a: a, b: m === "range" ? b : null, license: lic }));
+    let d = (await rq("bags", { mode: m, a: a, b: m === "range" ? b : null, license: lic }));
+    const stale = d.bags.some(x => x.license !== lic) || d.not_in_mirror.length || (/NOT RECEIVED/.test(d.info || "") && !d.bags.length);
+    if (stale && !retried) {
+      msg("b_addmsg", "i", "Some bags aren't showing at " + esc(lic) + " yet — checking METRC live for anything just received…");
+      if (await bRefresh(lic)) d = (await rq("bags", { mode: m, a: a, b: m === "range" ? b : null, license: lic }));
+    }
     B.lic = lic;
     const have = new Set(B.bags.map(x => x.label)); let added = 0, skipped = 0;
     d.bags.forEach(x => { if (have.has(x.label)) { skipped++; return; } B.bags.push({ ...x, use: true, take: Number(x.qty) }); added++; });
@@ -378,7 +391,7 @@ $("b_add").onclick = async () => {
     const away = d.bags.filter(x => x.license !== lic || x.status !== "active" || x.finished);
     if (away.length) h += ` ${away.length} aren't active at ${esc(lic)} and are left unticked.`;
     if (d.not_in_mirror.length) h += ` ${d.not_in_mirror.length} tag(s) on it aren't in METRC Command yet (not received?): ${d.not_in_mirror.map(short).join(", ")}.`;
-    if (/NOT RECEIVED/.test(d.info || "")) h += " <b>Receive this manifest in METRC first.</b>";
+    if (away.some(x => x.license !== lic)) h += " <b>Not received at " + esc(lic) + " in METRC yet (checked live just now). Receive it, then click Add again.</b>";
     B.bags.forEach(x => { if (x.license !== lic || x.status !== "active" || x.finished) x.use = false; });
     msg("b_addmsg", added ? "o" : "e", h + ` <span class="note">Mirror synced ${esc((d.mirror_synced || "").replace("T", " ").slice(0, 16))} UTC.</span>`);
     bInvalidate(); bRender();
@@ -410,9 +423,9 @@ $("b_all").onchange = e => {
 };
 /* Saved batches: pre-filled tag lists. Loaded as "List of tags" so every tag is looked up live in the mirror. */
 const PRESETS = {
-  jb_fd_1209: { name: "Jet Black + Larsen biomass at FD — Dec 9, 2026 (59 bags: 35 from manifest 0012123553 + 24 already at FD)", lic: "404R-00301",
-    note: "Biomass from Jet Black (manifests 0011954150, 0011971214, 0011999270, 0012015666, 0012030399, 0012079207, 0012120448) and Larsen Group II (0012001381). The 12 RCH concentrate packages on 0012123553 are left out.",
-    tags: "1A4000B0000AB1D000054655,1A4000B0000AB1D000054793,1A4000B0000AB1D000054970,1A4000B0000AB1D000054995,1A4000B0000AB1D000055142,1A4000B0000AB1D000055156,1A4000B0000AB1D000055175,1A4000B0000AB1D000055216,1A4000B0000AB1D000055217,1A4000B0000AB1D000055218,1A4000B0000AB1D000055336,1A4000B0000AB1D000055340,1A4000B0000AB1D000055344,1A4000B0000AB1D000055378,1A4000B0000AB1D000055387,1A4000B0000AB1D000055418,1A4000B0000AB1D000055509,1A4000B0000AB1D000055522,1A4000B0000AB1D000055525,1A4000B0000AB1D000055562,1A4000B0000AB1D000055579,1A4000B0000AB1D000055612,1A4000B0000AB1D000055620,1A4000B0000AB1D000055631,1A4000B0000AB1D000055636,1A4000B0000AB1D000055639,1A4000B0000AB1D000055642,1A4000B0000AB1D000056090,1A4000B0000AB1D000056091,1A4000B0000AB1D000056092,1A4000B0000AB1D000056109,1A4000B0000AB1D000056110,1A4000B0000AB1D000056123,1A4000B0000AB1D000056131,1A4000B0000AB1D000056137,1A4000B0000AB1D000056246,1A4000B0000AB1D000056264,1A4000B0000AB1D000056265,1A4000B0000AB1D000056270,1A4000B0000AB1D000056352,1A4000B0000AB1D000056378,1A4000B0000AB1D000056386,1A4000B0000AB1D000056390,1A4000B0000AB1D000056394,1A4000B0000AB1D000056398,1A4000B0000AB1D000056452,1A4000B0000AB1D000056455,1A4000B0000AB1D000056464,1A4000B0000AB1D000056467,1A4000B0000AB1D000056951,1A4000B0000B222000029810,1A4000B0000B222000029811,1A4000B0000B222000029812,1A4000B0000B222000029813,1A4000B0000B222000029814,1A4000B0000B222000029815,1A4000B0000B222000029816,1A4000B0000B222000029817,1A4000B0000B222000029818" }
+  jb_fd_1209: { name: "Jet Black + Larsen at FD — Dec 9, 2026 (71 packages: all 47 from manifest 0012123553 incl. 12 RCH concentrate + 24 already at FD)", lic: "404R-00301",
+    note: "Biomass from Jet Black (manifests 0011954150, 0011971214, 0011999270, 0012015666, 0012030399, 0012079207, 0012120448) and Larsen Group II / Colorado Kind Holdings (0012001381), plus 12 Jet Black RCH concentrate packages (0012015654) mixed in.",
+    tags: "1A4000B0001E4C6000118328,1A4000B0001E4C6000118350,1A4000B0001E4C6000121867,1A4000B0001E4C6000121868,1A4000B0001E4C6000121882,1A4000B0001E4C6000121903,1A4000B0001E4C6000121925,1A4000B0001E4C6000123010,1A4000B0001E4C6000123975,1A4000B0001E4C6000124872,1A4000B0001E4C6000125274,1A4000B0001E4C6000125574,1A4000B0000AB1D000054655,1A4000B0000AB1D000054793,1A4000B0000AB1D000054970,1A4000B0000AB1D000054995,1A4000B0000AB1D000055142,1A4000B0000AB1D000055156,1A4000B0000AB1D000055175,1A4000B0000AB1D000055216,1A4000B0000AB1D000055217,1A4000B0000AB1D000055218,1A4000B0000AB1D000055336,1A4000B0000AB1D000055340,1A4000B0000AB1D000055344,1A4000B0000AB1D000055378,1A4000B0000AB1D000055387,1A4000B0000AB1D000055418,1A4000B0000AB1D000055509,1A4000B0000AB1D000055522,1A4000B0000AB1D000055525,1A4000B0000AB1D000055562,1A4000B0000AB1D000055579,1A4000B0000AB1D000055612,1A4000B0000AB1D000055620,1A4000B0000AB1D000055631,1A4000B0000AB1D000055636,1A4000B0000AB1D000055639,1A4000B0000AB1D000055642,1A4000B0000AB1D000056090,1A4000B0000AB1D000056091,1A4000B0000AB1D000056092,1A4000B0000AB1D000056109,1A4000B0000AB1D000056110,1A4000B0000AB1D000056123,1A4000B0000AB1D000056131,1A4000B0000AB1D000056137,1A4000B0000AB1D000056246,1A4000B0000AB1D000056264,1A4000B0000AB1D000056265,1A4000B0000AB1D000056270,1A4000B0000AB1D000056352,1A4000B0000AB1D000056378,1A4000B0000AB1D000056386,1A4000B0000AB1D000056390,1A4000B0000AB1D000056394,1A4000B0000AB1D000056398,1A4000B0000AB1D000056452,1A4000B0000AB1D000056455,1A4000B0000AB1D000056464,1A4000B0000AB1D000056467,1A4000B0000AB1D000056951,1A4000B0000B222000029810,1A4000B0000B222000029811,1A4000B0000B222000029812,1A4000B0000B222000029813,1A4000B0000B222000029814,1A4000B0000B222000029815,1A4000B0000B222000029816,1A4000B0000B222000029817,1A4000B0000B222000029818" }
 };
 $("b_preset").innerHTML += Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("");
 $("b_loadpreset").onclick = () => {
