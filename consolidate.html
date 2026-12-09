@@ -91,13 +91,14 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
   <div><label>License</label><select id="b_lic"><option>404R-00301</option><option>404R-00220</option><option>404-00561</option></select></div>
   <div style="align-self:end"><button id="b_add">Add to batch</button></div>
   <div class="w2" style="align-self:end"><button class="sec" id="b_clear">Clear batch</button></div>
+  <div class="w4"><label>Saved batch (pre-filled tag list)</label><div class="row"><select id="b_preset" style="flex:1"><option value="">— choose —</option></select><button class="sec" id="b_loadpreset">Load into batch</button></div></div>
  </div>
  <div id="b_addmsg"></div>
 </div>
 <div class="card" id="b_listcard" style="display:none"><h2>2 · Bags in this batch</h2>
  <div class="kpis" id="b_kpis"></div>
  <div id="b_listmsg"></div>
- <table><thead><tr><th>Use</th><th>Tag</th><th>Item</th><th>Location</th><th class="n">In METRC</th><th class="n">Take</th><th>Status</th></tr></thead><tbody id="b_rows"></tbody></table>
+ <table><thead><tr><th><label class="row" style="margin:0;gap:4px;color:inherit;font-size:inherit"><input type="checkbox" id="b_all" style="width:auto" title="Select / clear all bags"> All</label></th><th>Tag</th><th>Item</th><th>Location</th><th class="n">In METRC</th><th class="n">Take</th><th>Status</th></tr></thead><tbody id="b_rows"></tbody></table>
  <p class="note">Untick a bag to leave it out. Lower "Take" to use part of a bag; only bags taken in full get finished.</p>
 </div>
 <div class="card" id="b_pkgcard"><h2>3 · New package</h2>
@@ -393,12 +394,34 @@ function bRender() {
   $("b_rows").querySelectorAll("[data-u]").forEach(c => c.onchange = e => { B.bags[+e.target.dataset.u].use = e.target.checked; bInvalidate(); bRender(); });
   $("b_rows").querySelectorAll("[data-t]").forEach(c => c.onchange = e => { const x = B.bags[+e.target.dataset.t]; let v = Number(e.target.value); if (!(v > 0)) v = Number(x.qty); x.take = Math.min(v, Number(x.qty)); bInvalidate(); bRender(); });
   const sel = B.bags.filter(x => x.use);
+  const ab = $("b_all"); ab.checked = B.bags.length > 0 && sel.length === B.bags.length; ab.indeterminate = sel.length > 0 && sel.length < B.bags.length;
   const g = sel.reduce((a, x) => a + toG(x.take, x.uom), 0);
   const items = [...new Set(sel.map(x => x.item))];
   $("b_kpis").innerHTML = `<div class="kpi"><b>${sel.length}</b><span>bags used</span></div><div class="kpi"><b>${fmt(g, 2)}</b><span>grams</span></div><div class="kpi"><b>${fmt(g / G, 2)}</b><span>lb</span></div><div class="kpi"><b>${sel.filter(x => x.take >= Number(x.qty)).length}</b><span>to be finished</span></div>`;
   msg("b_listmsg", "i", items.length > 1 ? `Mixing ${items.length} items: ${items.map(esc).join(", ")}.` : "");
   $("b_verify").disabled = !sel.length;
 }
+/* Select / clear all bags. Selecting all only ticks bags that are usable (active, unfinished, at this license, not on hold). */
+$("b_all").onchange = e => {
+  const on = e.target.checked; let skipped = 0;
+  B.bags.forEach(x => { const ok = x.license === B.lic && x.status === "active" && !x.finished && !x.on_hold; if (on && !ok) { x.use = false; skipped++; } else x.use = on; });
+  bInvalidate(); bRender();
+  if (on && skipped) msg("b_listmsg", "i", `${skipped} bag(s) left unticked: not active at ${esc(B.lic)}.`);
+};
+/* Saved batches: pre-filled tag lists. Loaded as "List of tags" so every tag is looked up live in the mirror. */
+const PRESETS = {
+  jb_fd_1209: { name: "Jet Black + Larsen biomass at FD — Dec 9, 2026 (59 bags: 35 from manifest 0012123553 + 24 already at FD)", lic: "404R-00301",
+    note: "Biomass from Jet Black (manifests 0011954150, 0011971214, 0011999270, 0012015666, 0012030399, 0012079207, 0012120448) and Larsen Group II (0012001381). The 12 RCH concentrate packages on 0012123553 are left out.",
+    tags: "1A4000B0000AB1D000054655,1A4000B0000AB1D000054793,1A4000B0000AB1D000054970,1A4000B0000AB1D000054995,1A4000B0000AB1D000055142,1A4000B0000AB1D000055156,1A4000B0000AB1D000055175,1A4000B0000AB1D000055216,1A4000B0000AB1D000055217,1A4000B0000AB1D000055218,1A4000B0000AB1D000055336,1A4000B0000AB1D000055340,1A4000B0000AB1D000055344,1A4000B0000AB1D000055378,1A4000B0000AB1D000055387,1A4000B0000AB1D000055418,1A4000B0000AB1D000055509,1A4000B0000AB1D000055522,1A4000B0000AB1D000055525,1A4000B0000AB1D000055562,1A4000B0000AB1D000055579,1A4000B0000AB1D000055612,1A4000B0000AB1D000055620,1A4000B0000AB1D000055631,1A4000B0000AB1D000055636,1A4000B0000AB1D000055639,1A4000B0000AB1D000055642,1A4000B0000AB1D000056090,1A4000B0000AB1D000056091,1A4000B0000AB1D000056092,1A4000B0000AB1D000056109,1A4000B0000AB1D000056110,1A4000B0000AB1D000056123,1A4000B0000AB1D000056131,1A4000B0000AB1D000056137,1A4000B0000AB1D000056246,1A4000B0000AB1D000056264,1A4000B0000AB1D000056265,1A4000B0000AB1D000056270,1A4000B0000AB1D000056352,1A4000B0000AB1D000056378,1A4000B0000AB1D000056386,1A4000B0000AB1D000056390,1A4000B0000AB1D000056394,1A4000B0000AB1D000056398,1A4000B0000AB1D000056452,1A4000B0000AB1D000056455,1A4000B0000AB1D000056464,1A4000B0000AB1D000056467,1A4000B0000AB1D000056951,1A4000B0000B222000029810,1A4000B0000B222000029811,1A4000B0000B222000029812,1A4000B0000B222000029813,1A4000B0000B222000029814,1A4000B0000B222000029815,1A4000B0000B222000029816,1A4000B0000B222000029817,1A4000B0000B222000029818" }
+};
+$("b_preset").innerHTML += Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join("");
+$("b_loadpreset").onclick = () => {
+  const p = PRESETS[$("b_preset").value]; if (!p) return msg("b_addmsg", "e", "Choose a saved batch first.");
+  $("b_mode").value = "tags"; $("b_mode").onchange(); $("b_lic").value = p.lic; $("b_list").value = p.tags.split(",").join("\n");
+  if (!$("b_note").value.trim()) $("b_note").value = p.note;
+  $("b_add").onclick();
+};
+if (new URLSearchParams(location.search).get("preset") in PRESETS) { $("tabB").onclick(); $("b_preset").value = new URLSearchParams(location.search).get("preset"); setTimeout(() => $("b_loadpreset").onclick(), 300); }
 function bNewTag() { return tagFrom($("b_newtag").value); }
 function bPayload() {
   const sel = B.bags.filter(x => x.use); const unit = $("b_unit").value;
