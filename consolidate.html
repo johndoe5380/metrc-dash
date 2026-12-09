@@ -46,7 +46,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
  <div class="grid">
   <div class="w2"><label>Bag weights in lb (comma, space or one per line)</label><textarea id="weights" placeholder="17.6, 18.4, 18.1 ..."></textarea></div>
   <div><label>Bags with no readable weight</label><input id="blank" type="number" min="0" value="0"></div>
-  <div style="align-self:end"><button id="match" disabled>Match tags</button></div>
+  <div style="align-self:end"><button id="match" disabled>Match tags</button><div class="note" id="matchhint">Load the source package in step 1 first.</div></div>
  </div>
  <p class="note">Exact weight → that bag. Repeated weights → lowest tag number (change any pick in the table). No match → nearest bags offered; you pick. Unreadable bags → lowest remaining tag.</p>
 </div>
@@ -214,8 +214,13 @@ $("load").onclick = async () => {
   if (!/^[A-Za-z0-9]{4,}$/.test(src)) return msg("srcmsg", "e", "Enter the source tag (at least 4 characters).");
   msg("srcmsg", "i", "Loading…");
   try {
-    const d = (await rq("candidates", { source: src, license: $("lic").value }));
-    if (!d.source) return msg("srcmsg", "e", "No package found with that tag in METRC Command.");
+    let d = (await rq("candidates", { source: src, license: $("lic").value }));
+    if (!d.source || !d.bags.length || d.elsewhere.length) {
+      // maybe just received / just created: check METRC live (≈2 calls, max once a minute), then look again
+      msg("srcmsg", "i", "Nothing ready at " + esc($("lic").value) + " in the last sync — checking METRC live…");
+      if (await bRefresh($("lic").value)) d = (await rq("candidates", { source: src, license: $("lic").value }));
+    }
+    if (!d.source) return msg("srcmsg", "e", "No package found with that tag in METRC Command, even after a live check.");
     S.bags = d.bags; S.source = d.source; S.sourceItem = d.source_item;
     $("srcinfo").innerHTML = `<b>${esc(d.source)}</b><br>${esc(d.source_item || "")}`;
     let h = `<b>${d.bags.length}</b> active bags from this source at ${esc($("lic").value)}.`;
@@ -225,6 +230,7 @@ $("load").onclick = async () => {
     $("loc").innerHTML = (d.locations || []).map(l => `<option ${l === "Production Room" ? "selected" : ""}>${esc(l)}</option>`).join("");
     $("lasttags").textContent = d.last_tags ? "Last Consolidated packages here: " + d.last_tags.join(", ") : "";
     $("match").disabled = !d.bags.length;
+    $("matchhint").textContent = d.bags.length ? "" : "No active bags from this source at " + $("lic").value + " — check the source tag and license.";
   } catch (e) { msg("srcmsg", "e", esc(e.message)); }
 };
 
