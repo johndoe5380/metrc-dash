@@ -188,6 +188,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 <script>
 const FD_PREFIX = "1A4000B000281080000";
 const G = 453.59237;
+const both = (q, u) => { const g = /^(Pounds|lb)$/i.test(u) ? q * G : Number(q); return `<b>${fmt(g, 2)}</b> g<br><b>${fmt(g / G, 2)}</b> lb`; };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const lit = s => "'" + String(s).replace(/'/g, "''") + "'";
@@ -318,7 +319,7 @@ $("verify").onclick = async () => {
 
 function showApprove() {
   const p = payload()[0];
-  $("summary").innerHTML = `<table><tr><th>New tag</th><th>Item</th><th class="n">Quantity</th><th>Location</th><th>Date</th><th>Bags finished</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n"><b>${fmt(p.Quantity, 2)}</b> ${p.UnitOfMeasure}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td><td>${p.Ingredients.length}</td></tr></table>`;
+  $("summary").innerHTML = `<table><tr><th>New tag</th><th>Item</th><th class="n">Quantity</th><th>Location</th><th>Date</th><th>Bags finished</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n">${both(p.Quantity, p.UnitOfMeasure)}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td><td>${p.Ingredients.length}</td></tr></table>`;
   $("payload").textContent = JSON.stringify(payload(), null, 1);
   $("okdate").textContent = p.ActualDate; $("ok").checked = false; $("send").disabled = true;
   $("approvecard").style.display = ""; msg("sendmsg", "", "");
@@ -474,7 +475,7 @@ $("b_verify").onclick = async () => {
     if (probs.length) { B.verified = false; $("b_approvecard").style.display = "none"; return msg("b_verifymsg", "e", "Fix before sending:<br>" + probs.join("<br>")); }
     B.verified = true; bRender(); msg("b_verifymsg", "o", `All ${sel.length} bags are live at ${esc(B.lic)}, active and hold enough. New tag ${t} is unused.`);
     const p = bPayload()[0];
-    $("b_summary").innerHTML = `<table><tr><th>New tag</th><th>Item</th><th class="n">Quantity</th><th>Location</th><th>Date</th><th>Bags finished</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n"><b>${fmt(p.Quantity, 2)}</b> ${p.UnitOfMeasure}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td><td>${sel.filter(x => x.take >= Number(x.qty)).length} of ${sel.length}</td></tr></table>`;
+    $("b_summary").innerHTML = `<table><tr><th>New tag</th><th>Item</th><th class="n">Quantity</th><th>Location</th><th>Date</th><th>Bags finished</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n">${both(p.Quantity, p.UnitOfMeasure)}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td><td>${sel.filter(x => x.take >= Number(x.qty)).length} of ${sel.length}</td></tr></table>`;
     $("b_payload").textContent = JSON.stringify(bPayload(), null, 1);
     $("b_okdate").textContent = p.ActualDate; $("b_ok").checked = false; $("b_ok").disabled = false; $("b_send").disabled = true;
     $("b_approvecard").style.display = ""; msg("b_sendmsg", "", "");
@@ -562,7 +563,7 @@ $("c_verify").onclick = async () => {
     if (probs.length) { cInv(); return msg("c_verifymsg", "e", probs.join("<br>")); }
     C.src = s; C.verified = true; msg("c_verifymsg", "o", "All good — consolidated package is live and the new tag is unused.");
     const p = cPayload()[0];
-    $("c_summary").innerHTML = `<table><tr><th>New crude tag</th><th>Item</th><th class="n">Out</th><th>From</th><th class="n">In</th><th class="n">Yield</th><th>Location</th><th>Date</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n"><b>${fmt(out, 2)}</b> g</td><td>${esc(C.src.label)}</td><td class="n">${fmt(take, 2)} ${esc(C.src.uom)}</td><td class="n">${C.src.uom === "Grams" ? fmt(100 * out / take, 2) + "%" : ""}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td></tr></table>`;
+    $("c_summary").innerHTML = `<table><tr><th>New crude tag</th><th>Item</th><th class="n">Out</th><th>From</th><th class="n">In</th><th class="n">Yield</th><th>Location</th><th>Date</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n">${both(out, "Grams")}</td><td>${esc(C.src.label)}</td><td class="n">${both(take, C.src.uom)}</td><td class="n">${C.src.uom === "Grams" ? fmt(100 * out / take, 2) + "%" : ""}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td></tr></table>`;
     $("c_payload").textContent = JSON.stringify(cPayload(), null, 1);
     $("c_okfin").textContent = " and finishing " + C.src.label + " (all " + fmt(take, 2) + " " + C.src.uom + " used), dated " + p.ActualDate;
     $("c_ok").checked = false; $("c_ok").disabled = false; $("c_send").disabled = true; $("c_approve").style.display = ""; msg("c_sendmsg", "", "");
