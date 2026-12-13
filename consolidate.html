@@ -126,6 +126,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 <div class="card"><h2>1 · Make decarbed crude</h2>
  <p class="note">The whole consolidated package always goes in and is finished afterwards. Same as FD's history: the crude comes out at its weighed amount, the note carries over, and the use-by date is inherited from the source.</p>
  <div class="grid">
+  <div class="w4"><label>Pick a consolidated package at FD (or type the tag below) <button class="sec" id="c_pickrefresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label><select id="c_pick"><option value="">Loading list…</option></select><div class="note" id="c_pickinfo"></div></div>
   <div><label>Consolidated package — last 5 digits</label><input id="c_src" inputmode="numeric" maxlength="5" placeholder="e.g. 04452"><div class="note" id="c_srcfull"></div></div>
   <div style="align-self:end"><button id="c_load">Look up live</button></div>
   <div class="w2" style="align-self:end" id="c_srcinfo"></div>
@@ -155,6 +156,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 <div class="card"><h2>2 · Make test sample</h2>
  <p class="note">A Decarbed Crude package taken from the crude and marked as a testing sample, same note and location. The weight is set from the MED concentrate sampling table (1 CCR 212-3, Rule 4-225(F)(4)(c)(ii), 0.25 g increments) using the crude batch size, raised if the lab needs more for the tests picked.</p>
  <div class="grid">
+  <div class="w4"><label>Pick a decarbed crude package at FD (or type the tag below) <button class="sec" id="t_pickrefresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label><select id="t_pick"><option value="">Loading list…</option></select><div class="note" id="t_pickinfo"></div></div>
   <div><label>From crude package — last 5 digits</label><input id="t_src" inputmode="numeric" maxlength="5" placeholder="fills in after step 1"><div class="note" id="t_srcfull"></div></div>
   <div><label>Sample tag — last 5 digits</label><input id="t_newtag" inputmode="numeric" maxlength="5"><div class="note" id="t_newtagfull"></div></div>
   <div><label>Crude batch size (g)</label><input id="t_batch" inputmode="decimal" placeholder="fills from crude"></div>
@@ -625,12 +627,52 @@ function tCalc() {
   const need = Math.ceil(Math.max(min, lab) / 0.25 - 1e-9) * 0.25;
   if (!tManual) $("t_qty").value = need.toFixed(2);
   const miss = MED_REQ.filter(n => !sel.includes(n));
+  const sd = $("t_date").value || $("date").value;
+  const rtaOk = n => { const r = RTA.find(x => x.test === n); return r && r.applicable && r.expires_on >= sd && (!r.due || r.due >= sd) ? r : null; };
+  const covered = miss.filter(rtaOk), uncovered = miss.filter(n => !rtaOk(n));
+  const nextDue = covered.map(n => rtaOk(n).due).filter(Boolean).sort()[0];
   const cur = Number($("t_qty").value);
   $("t_calc").innerHTML = `Batch ${fmt(b, 1)} g (${fmt(b / G, 2)} lb) → MED minimum <b>${inc} increments × 0.25 g = ${min.toFixed(2)} g</b>` +
     (lab ? ` · lab needs ${fmt(lab, 2)} g for the ${sel.length} tests picked` : "") + ` · sample <b>${fmt(cur, 2)} g</b>` +
     (cur + 1e-9 < min ? ` <span class="tag bad">below MED minimum</span>` : "") +
-    (!sel.length ? ` <span class="tag bad">no tests picked</span>` : miss.length && !(sel.length === 1 && sel[0] === "R&D Testing") ? ` <span class="tag warn">missing MED-required: ${esc(miss.join(", "))}</span>` : "");
+    (!sel.length ? ` <span class="tag bad">no tests picked</span>` : (sel.length === 1 && sel[0] === "R&D Testing") ? "" :
+      (covered.length ? ` <span class="tag ok">RTA covers ${esc(covered.join(", "))}${nextDue ? " · next full panel due by " + esc(nextDue) + " (" + dayDiff(nextDue, sd) + " days)" : ""}</span>` : "") +
+      (uncovered.length ? ` <span class="tag bad">required — RTA ongoing test due or not covered: ${esc(uncovered.join(", "))}</span>` : ""));
 }
+/* ---- Reduced Testing Allowance (process validation) status, from METRC Command ---- */
+var RTA = [];
+async function rtaLoad() {
+  try { RTA = (await rq("rta", {})) || []; } catch (e) { RTA = []; }
+  const today = $("date").value, act = RTA.filter(r => r.applicable);
+  $("t_pvinfo").innerHTML = act.length ? "<b>Reduced Testing Allowance (Decarbed Crude):</b> " + act.map(r => {
+      const left = r.due ? dayDiff(r.due, today) : null;
+      const cls = left == null ? "warn" : left < 0 ? "bad" : left <= 7 ? "warn" : "ok";
+      return `<span class="tag ${cls}">${esc(r.test)}: last full sample ${esc(r.last_sample || "—")}${r.due ? ", due by " + esc(r.due) : ""}</span>`; }).join(" ") +
+    ` <span class="note">RTA achieved ${esc(act[0].achieved_on || "—")}, valid to ${esc(act[0].expires_on || "—")}. Between 30-day full panels, potency-only is fine (Rule 4-230(G)–(H)). Log full-panel samples on the N1 app's Process Validation page.</span>` : "";
+  tCalc();
+}
+/* ---- pick lists: current consolidated / crude packages with notes + origin ---- */
+const SRC = { consolidated: [], crude: [] };
+const srcText = x => `${x.label.slice(-5)} · ${fmt(x.qty, 1)} ${x.uom} · ${x.packaged || ""} · ${x.growers || "origin unknown"}${x.note ? " — " + x.note.slice(0, 70) : ""}${x.lab && x.lab !== "TestPassed" ? " [" + x.lab + "]" : ""}`;
+async function srcLoad(kind) {
+  const sel = $(kind === "crude" ? "t_pick" : "c_pick");
+  sel.innerHTML = `<option value="">Loading…</option>`;
+  try { SRC[kind] = (await rq("sources", { kind, license: C.lic })) || []; } catch (e) { SRC[kind] = []; sel.innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
+  sel.innerHTML = `<option value="">— ${SRC[kind].length} active ${kind === "crude" ? "decarbed crude" : "consolidated"} package(s) at ${esc(C.lic)} —</option>` +
+    SRC[kind].map((x, i) => `<option value="${i}" title="${esc((x.harvests || "") + (x.note ? " | " + x.note : ""))}">${esc(srcText(x))}</option>`).join("");
+}
+$("c_pick").onchange = () => { const x = SRC.consolidated[$("c_pick").value]; if (!x) return;
+  $("c_src").value = x.label.slice(-5); $("c_src").dispatchEvent(new Event("input"));
+  $("c_note").value = x.note || ""; $("c_pickinfo").textContent = `Grown by ${x.growers || "—"} · harvests: ${x.harvests || "—"}`; $("c_load").onclick(); };
+$("t_pick").onchange = () => { const x = SRC.crude[$("t_pick").value]; if (!x) return;
+  $("t_src").value = x.label.slice(-5); $("t_src").dispatchEvent(new Event("input"));
+  $("t_batch").value = x.qty; tManual = false; $("t_note").value = x.note || "";
+  $("t_pickinfo").textContent = `Grown by ${x.growers || "—"} · harvests: ${x.harvests || "—"}`; tInv(); tCalc(); };
+$("c_pickrefresh").onclick = () => srcLoad("consolidated");
+$("t_pickrefresh").onclick = () => srcLoad("crude");
+let tabCLoaded = false;
+$("tabC").addEventListener("click", () => { if (tabCLoaded) return; tabCLoaded = true; srcLoad("consolidated"); srcLoad("crude"); rtaLoad(); });
+$("t_date").addEventListener("input", () => tCalc());
 document.addEventListener("input", e => { if (e.target.classList.contains("lg")) { const v = e.target.value.trim(); if (v) LABG[e.target.dataset.n] = v; else delete LABG[e.target.dataset.n]; try { localStorage.setItem("fd_lab_grams", JSON.stringify(LABG)); } catch (x) {} tInv(); tCalc(); } });
 document.addEventListener("change", e => { if (e.target.classList.contains("tt")) { tInv(); tCalc(); } });
 $("t_batch").addEventListener("input", () => { tManual = false; tCalc(); });
