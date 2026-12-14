@@ -210,11 +210,11 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
   <div><label>Driver name</label><input id="m_dname"></div>
   <div><label>Occupational license #</label><input id="m_docc"></div>
   <div><label>Driver's license #</label><input id="m_ddl"></div>
-  <div></div>
+  <div><label>Phone for questions</label><select id="m_phsel"><option value="">Loading…</option></select></div>
   <div><label>Vehicle make</label><input id="m_vmake"></div>
   <div><label>Vehicle model</label><input id="m_vmodel"></div>
   <div><label>Plate</label><input id="m_vplate"></div>
-  <div></div>
+  <div><label>Phone number</label><input id="m_phone" inputmode="tel" placeholder="e.g. 720-202-0332"></div>
   <div class="w2"><label>Estimated departure</label><input type="datetime-local" id="m_dep"></div>
   <div class="w2"><label>Estimated arrival</label><input type="datetime-local" id="m_arr"></div>
   <div class="w4"><label>Template name</label><input id="m_name"></div>
@@ -256,11 +256,11 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
   <div><label>Driver name</label><input id="h_dname"></div>
   <div><label>Occupational license #</label><input id="h_docc"></div>
   <div><label>Driver's license #</label><input id="h_ddl"></div>
-  <div></div>
+  <div><label>Phone for questions</label><select id="h_phsel"><option value="">Loading…</option></select></div>
   <div><label>Vehicle make</label><input id="h_vmake"></div>
   <div><label>Vehicle model</label><input id="h_vmodel"></div>
   <div><label>Plate</label><input id="h_vplate"></div>
-  <div></div>
+  <div><label>Phone number</label><input id="h_phone" inputmode="tel" placeholder="e.g. 720-202-0332"></div>
   <div class="w2"><label>Estimated departure</label><input type="datetime-local" id="h_dep"></div>
   <div class="w2"><label>Estimated arrival</label><input type="datetime-local" id="h_arr"></div>
   <div class="w4"><label>Template name</label><input id="h_name"></div>
@@ -941,7 +941,7 @@ async function mDrivers() {
 function mDriver() {
   const v = $("m_drv").value, d = M.drivers[v];
   if (v === "new" || !d) { ["m_dname", "m_docc", "m_ddl", "m_vmake", "m_vmodel", "m_vplate"].forEach(id => $(id).value = ""); $("m_veh").innerHTML = `<option value="">Type the vehicle below</option>`; mInv(); return; }
-  $("m_dname").value = d.name; $("m_docc").value = d.occ || ""; $("m_ddl").value = d.dl || "";
+  $("m_dname").value = d.name; if (d.phone) phSet("m", d.phone); $("m_docc").value = d.occ || ""; $("m_ddl").value = d.dl || "";
   $("m_veh").innerHTML = (d.vehicles || []).map((x, i) => `<option value="${i}">${esc(x.make)} ${esc(x.model)} · ${esc(x.plate)}</option>`).join("") + `<option value="other">Other vehicle (type below)</option>`;
   $("m_veh").value = 0; mVeh();
 }
@@ -959,6 +959,7 @@ function mProblems() {
   if (dest === "405R-00037" && type !== "Transfer to Testing Facility") p.push("Kaycha transfers must be 'Transfer to Testing Facility'.");
   if (dest !== "405R-00037" && type === "Transfer to Testing Facility") p.push("'Transfer to Testing Facility' is only for Kaycha.");
   if (dest === "405R-00037" && M.sel.some(x => !x.sample)) p.push("Only test samples can go to Kaycha — remove the crude packages.");
+  if ($("m_phsel").value === "other" && !phNorm($("m_phone").value)) p.push("Phone number needs 10 digits (or pick None).");
   ["m_dname", "m_docc", "m_ddl", "m_vmake", "m_vmodel", "m_vplate"].forEach(id => { if (!$(id).value.trim()) p.push("Fill in " + $(id).previousElementSibling.textContent.toLowerCase() + "."); });
   if (!$("m_dep").value || !$("m_arr").value) p.push("Set departure and arrival times.");
   else if (!(new Date($("m_arr").value) > new Date($("m_dep").value))) p.push("Arrival must be after departure.");
@@ -968,7 +969,7 @@ function mProblems() {
 function mBuild() {
   const from = $("m_lic").value, dep = $("m_dep").value + ":00.000", arr = $("m_arr").value + ":00.000";
   const drv = { DriverName: $("m_dname").value.trim(), DriverOccupationalLicenseNumber: $("m_docc").value.trim(), DriverLicenseNumber: $("m_ddl").value.trim(),
-    PhoneNumberForQuestions: null, VehicleMake: $("m_vmake").value.trim(), VehicleModel: $("m_vmodel").value.trim(), VehicleLicensePlateNumber: $("m_vplate").value.trim().toUpperCase() };
+    PhoneNumberForQuestions: phVal("m"), VehicleMake: $("m_vmake").value.trim(), VehicleModel: $("m_vmodel").value.trim(), VehicleLicensePlateNumber: $("m_vplate").value.trim().toUpperCase() };
   return [{ Name: $("m_name").value.trim(), ...drv, TransporterFacilityLicenseNumber: null,
     Destinations: [{ RecipientLicenseNumber: $("m_dest").value, TransferTypeName: $("m_type").value, PlannedRoute: $("m_route").value.trim() || "follow gps",
       EstimatedDepartureDateTime: dep, EstimatedArrivalDateTime: arr,
@@ -995,7 +996,7 @@ $("m_check").onclick = async () => {
     const notPassed = M.sel.filter(x => !x.sample && x.lab && !/Passed/.test(x.lab));
     M.payload = mBuild(); M.checked = true;
     const d = MDESTS.find(x => x.lic === $("m_dest").value), b = M.payload[0];
-    msg("m_checkmsg", notPassed.length ? "i" : "o", `All ${M.sel.length} package(s) are active at ${esc(lic)}. <b>${esc(b.Name)}</b>: ${esc(lic)} → ${esc(d.name)} as <b>${esc($("m_type").value)}</b> · driver ${esc(b.DriverName)} (${esc(b.VehicleMake)} ${esc(b.VehicleModel)} ${esc(b.VehicleLicensePlateNumber)}) · departs ${esc($("m_dep").value.replace("T", " "))}, arrives ${esc($("m_arr").value.replace("T", " "))}.` +
+    msg("m_checkmsg", notPassed.length ? "i" : "o", `All ${M.sel.length} package(s) are active at ${esc(lic)}. <b>${esc(b.Name)}</b>: ${esc(lic)} → ${esc(d.name)} as <b>${esc($("m_type").value)}</b> · driver ${esc(b.DriverName)}${b.PhoneNumberForQuestions ? " · phone " + esc(b.PhoneNumberForQuestions) : " · no phone"} (${esc(b.VehicleMake)} ${esc(b.VehicleModel)} ${esc(b.VehicleLicensePlateNumber)}) · departs ${esc($("m_dep").value.replace("T", " "))}, arrives ${esc($("m_arr").value.replace("T", " "))}.` +
       (notPassed.length ? `<br><span class="tag warn">Not test-passed yet: ${esc(notPassed.map(x => x.label.slice(-5) + " (" + x.lab + ")").join(", "))}</span> — METRC may refuse to transfer these.` : ""));
     $("m_json").textContent = JSON.stringify(M.payload, null, 1);
     $("m_review").style.display = "";
@@ -1019,6 +1020,7 @@ $("m_send").onclick = async () => {
     const dv = M.drivers[$("m_drv").value];
     try { await rq("driver_save", { name: b.DriverName, occ: b.DriverOccupationalLicenseNumber, dl: b.DriverLicenseNumber, make: b.VehicleMake, model: b.VehicleModel, plate: b.VehicleLicensePlateNumber,
       company: dv ? dv.company : "Other" }); } catch (e) {}
+    if (b.PhoneNumberForQuestions) { try { await rq("phone_save", { phone: b.PhoneNumberForQuestions, label: $("m_phsel").value === "other" ? b.DriverName : "", driver: b.DriverName }); } catch (e) {} phLoad(); }
     msg("m_sendmsg", "o", `<b>Template created${id ? " (#" + esc(id) + ")" : ""}: ${esc(b.Name)}</b> — ${dst.Packages.length} package(s). Logged (write log #${esc(out.log)}).<br>Next: in METRC open <b>Transfers → Templates</b> at ${esc(lic)}, check it and click <b>Register</b> to get the manifest number.`);
     M.sel = []; mRender(); mInv(); mLoad(); mDrivers();
   } catch (e) { msg("m_sendmsg", "e", esc(e.message) + " — check METRC Transfers → Templates before retrying."); }
@@ -1087,7 +1089,7 @@ async function hDrivers() {
 function hDriver() {
   const d = HDRV[$("h_drv").value];
   if (!d) { ["h_dname", "h_docc", "h_ddl", "h_vmake", "h_vmodel", "h_vplate"].forEach(id => $(id).value = ""); $("h_veh").innerHTML = `<option value="">Type the vehicle below</option>`; hInv(); return; }
-  $("h_dname").value = d.name; $("h_docc").value = d.occ || ""; $("h_ddl").value = d.dl || "";
+  $("h_dname").value = d.name; if (d.phone) phSet("h", d.phone); $("h_docc").value = d.occ || ""; $("h_ddl").value = d.dl || "";
   $("h_veh").innerHTML = (d.vehicles || []).map((x, i) => `<option value="${i}">${esc(x.make)} ${esc(x.model)} · ${esc(x.plate)}</option>`).join("") + `<option value="other">Other vehicle (type below)</option>`;
   $("h_veh").value = 0; hVeh();
 }
@@ -1098,7 +1100,7 @@ $("h_drv").onchange = hDriver; $("h_veh").onchange = hVeh;
 function hBuild() {
   const dep = $("h_dep").value + ":00.000", arr = $("h_arr").value + ":00.000";
   const drv = { DriverName: $("h_dname").value.trim(), DriverOccupationalLicenseNumber: $("h_docc").value.trim(), DriverLicenseNumber: $("h_ddl").value.trim(),
-    PhoneNumberForQuestions: null, VehicleMake: $("h_vmake").value.trim(), VehicleModel: $("h_vmodel").value.trim(), VehicleLicensePlateNumber: $("h_vplate").value.trim().toUpperCase() };
+    PhoneNumberForQuestions: phVal("h"), VehicleMake: $("h_vmake").value.trim(), VehicleModel: $("h_vmodel").value.trim(), VehicleLicensePlateNumber: $("h_vplate").value.trim().toUpperCase() };
   return [{ Name: $("h_name").value.trim(), ...drv, TransporterFacilityLicenseNumber: null,
     Destinations: [{ RecipientLicenseNumber: HD, TransferTypeName: $("h_type").value, PlannedRoute: $("h_route").value.trim() || "follow gps",
       EstimatedDepartureDateTime: dep, EstimatedArrivalDateTime: arr,
@@ -1109,6 +1111,7 @@ $("h_check").onclick = async () => {
   hInv();
   const p = [];
   if (!H.sel.length) p.push("Add at least one package.");
+  if ($("h_phsel").value === "other" && !phNorm($("h_phone").value)) p.push("Phone number needs 10 digits (or pick None).");
   ["h_dname", "h_docc", "h_ddl", "h_vmake", "h_vmodel", "h_vplate"].forEach(id => { if (!$(id).value.trim()) p.push("Fill in " + $(id).previousElementSibling.textContent.toLowerCase() + "."); });
   if (!$("h_dep").value || !$("h_arr").value) p.push("Set departure and arrival times."); else if (!(new Date($("h_arr").value) > new Date($("h_dep").value))) p.push("Arrival must be after departure.");
   if (H.sel.some(x => x.on_manifest)) p.push("Some packages are already on an open manifest.");
@@ -1128,7 +1131,7 @@ $("h_check").onclick = async () => {
     if (bad.length) return msg("h_checkmsg", "e", "Fix these before creating the template:<br>" + bad.map(esc).join("<br>"));
     H.payload = hBuild(); H.checked = true;
     const b = H.payload[0];
-    msg("h_checkmsg", "o", `All ${H.sel.length} package(s) are active at Henderson. <b>${esc(b.Name)}</b>: 404R-00220 → FD Production (404R-00301) as <b>${esc($("h_type").value)}</b> · driver ${esc(b.DriverName)} (${esc(b.VehicleMake)} ${esc(b.VehicleModel)} ${esc(b.VehicleLicensePlateNumber)}) · departs ${esc($("h_dep").value.replace("T", " "))}, arrives ${esc($("h_arr").value.replace("T", " "))}.`);
+    msg("h_checkmsg", "o", `All ${H.sel.length} package(s) are active at Henderson. <b>${esc(b.Name)}</b>: 404R-00220 → FD Production (404R-00301) as <b>${esc($("h_type").value)}</b> · driver ${esc(b.DriverName)}${b.PhoneNumberForQuestions ? " · phone " + esc(b.PhoneNumberForQuestions) : " · no phone"} (${esc(b.VehicleMake)} ${esc(b.VehicleModel)} ${esc(b.VehicleLicensePlateNumber)}) · departs ${esc($("h_dep").value.replace("T", " "))}, arrives ${esc($("h_arr").value.replace("T", " "))}.`);
     $("h_json").textContent = JSON.stringify(H.payload, null, 1); $("h_review").style.display = "";
   } catch (e) { msg("h_checkmsg", "e", esc(e.message)); }
 };
@@ -1148,11 +1151,37 @@ $("h_send").onclick = async () => {
     let id = ""; try { id = (JSON.parse(out.body).Ids || [])[0] || ""; } catch (e) {}
     const dv = HDRV[$("h_drv").value];
     try { await rq("driver_save", { name: b.DriverName, occ: b.DriverOccupationalLicenseNumber, dl: b.DriverLicenseNumber, make: b.VehicleMake, model: b.VehicleModel, plate: b.VehicleLicensePlateNumber, company: dv ? dv.company : "Next1 Labs" }); } catch (e) {}
+    if (b.PhoneNumberForQuestions) { try { await rq("phone_save", { phone: b.PhoneNumberForQuestions, label: $("h_phsel").value === "other" ? b.DriverName : "", driver: b.DriverName }); } catch (e) {} phLoad(); }
     msg("h_sendmsg", "o", `<b>Template created${id ? " (#" + esc(id) + ")" : ""}: ${esc(b.Name)}</b> — ${dst.Packages.length} package(s). Logged (write log #${esc(out.log)}).<br>Next: in METRC open <b>Transfers → Templates</b> at 404R-00220, check it and click <b>Register</b> to get the manifest number.`);
     H.sel = []; hRender(); hInv(); hLoad(); hMans(); hDrivers();
   } catch (e) { msg("h_sendmsg", "e", esc(e.message) + " — check METRC Transfers → Templates before retrying."); }
 };
 let tabELoaded = false;
 $("tabE").addEventListener("click", () => { if (tabELoaded) return; tabELoaded = true; hRender(); hLoad(); hMans(); hDrivers(); });
+
+/* ---------- Phone for questions (shared by every manifest tab) ---------- */
+const PH = { list: [], loaded: false };
+const phNorm = v => { let d = String(v || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "1") d = d.slice(1); return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : ""; };
+const phVal = p => phNorm($(p + "_phone").value) || null;
+const phInv = p => (p === "m" ? mInv : hInv)();
+function phSet(p, num) {
+  const sel = $(p + "_phsel"), n = phNorm(num);
+  if (n && PH.list.some(x => x.phone === n)) { sel.value = n; $(p + "_phone").value = n; }
+  else if (n) { sel.value = "other"; $(p + "_phone").value = n; }
+  else if (num === "") { sel.value = ""; $(p + "_phone").value = ""; }
+}
+function phFill(p) {
+  const sel = $(p + "_phsel"); if (!sel) return;
+  const cur = $(p + "_phone").value;
+  sel.innerHTML = PH.list.map(x => `<option value="${esc(x.phone)}">${esc(x.label)} · ${esc(x.phone)}</option>`).join("") +
+    `<option value="other">Other number (type it)</option><option value="">None</option>`;
+  if (cur) phSet(p, cur); else if (PH.list.length) phSet(p, PH.list[0].phone); else phSet(p, "");
+}
+async function phLoad() { try { PH.list = (await rq("phones", {})) || []; } catch (e) { PH.list = []; } PH.loaded = true; ["m", "h"].forEach(phFill); }
+["m", "h"].forEach(p => {
+  $(p + "_phsel").onchange = () => { const v = $(p + "_phsel").value; if (v === "other") { $(p + "_phone").value = ""; $(p + "_phone").focus(); } else $(p + "_phone").value = v; phInv(p); };
+  $(p + "_phone").addEventListener("input", () => { const n = phNorm($(p + "_phone").value); $(p + "_phsel").value = n && PH.list.some(x => x.phone === n) ? n : ($(p + "_phone").value.trim() ? "other" : ""); phInv(p); });
+  $(p === "m" ? "tabD" : "tabE").addEventListener("click", () => { if (!PH.loaded) phLoad(); });
+});
 </script>
 </body></html>
