@@ -29,7 +29,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 </style></head>
 <body>
 <header><a href="./" style="float:right;color:#4EFEFF;font-size:12px;text-decoration:none">← METRC Command</a><b>CONSOLIDATE BAGS → METRC</b><span>Build one consolidated package from biomass bags and finish the bags · FD Production</span></header>
-<nav class="tabs"><button id="tabA" class="on">Bags without tags (match by weight)</button><button id="tabB">Tagged bags (manifest / source / range / list)</button><button id="tabC">Decarbed crude &amp; test sample</button></nav>
+<nav class="tabs"><button id="tabA" class="on">Bags without tags (match by weight)</button><button id="tabB">Tagged bags (manifest / source / range / list)</button><button id="tabC">Decarbed crude &amp; test sample</button><button id="tabD">Create manifest</button></nav>
 <main id="paneA">
 
 <div class="card"><h2>1 · Source</h2>
@@ -184,8 +184,52 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
  <div id="t_sendmsg"></div>
 </div>
 </main>
+<main id="paneD" style="display:none">
+<div class="card"><h2>1 · What's going</h2>
+ <div class="grid">
+  <div><label>From license</label><select id="m_lic"><option value="404R-00301">404R-00301 · FD Production</option><option value="404R-00220">404R-00220 · Next1 Henderson</option></select></div>
+  <div><label>Kind</label><select id="m_kind"><option value="crude">Decarbed crude</option><option value="samples">Test samples</option></select></div>
+  <div class="w2" style="align-self:end"><label class="row" style="color:var(--ink);font-size:13px;margin:0"><input type="checkbox" id="m_old" style="width:auto"> Include batches older than 1 month</label></div>
+  <div class="w4"><label>Add a package <button class="sec" id="m_refresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label>
+   <div class="row" style="flex-wrap:nowrap"><select id="m_pick" style="flex:1"><option value="">Loading…</option></select><button class="sec" id="m_add" type="button">Add</button><button class="sec" id="m_addall" type="button">Add all</button></div>
+   <div class="note" id="m_pickinfo"></div></div>
+ </div>
+ <div id="m_items" style="margin-top:10px"></div>
+</div>
+<div class="card"><h2>2 · Destination, driver &amp; times</h2>
+ <div class="grid">
+  <div class="w2"><label>Destination</label><select id="m_dest"></select></div>
+  <div><label>Transfer type</label><select id="m_type"><option>Affiliated</option><option>Infusion Transfers</option><option>Transfer to Testing Facility</option></select></div>
+  <div><label>Planned route</label><input id="m_route" value="follow gps"></div>
+  <div class="w2"><label>Driver</label><select id="m_drv"><option value="">Loading…</option></select></div>
+  <div class="w2"><label>Vehicle</label><select id="m_veh"></select></div>
+  <div><label>Driver name</label><input id="m_dname"></div>
+  <div><label>Occupational license #</label><input id="m_docc"></div>
+  <div><label>Driver's license #</label><input id="m_ddl"></div>
+  <div></div>
+  <div><label>Vehicle make</label><input id="m_vmake"></div>
+  <div><label>Vehicle model</label><input id="m_vmodel"></div>
+  <div><label>Plate</label><input id="m_vplate"></div>
+  <div></div>
+  <div class="w2"><label>Estimated departure</label><input type="datetime-local" id="m_dep"></div>
+  <div class="w2"><label>Estimated arrival</label><input type="datetime-local" id="m_arr"></div>
+  <div class="w4"><label>Template name</label><input id="m_name"></div>
+ </div>
+</div>
+<div class="card"><h2>3 · Check &amp; create the template</h2>
+ <p class="note">Checks every package live in METRC (about 1 call each), then creates an outgoing transfer <b>template</b>. METRC's API can't register a manifest: open Transfers → Templates in METRC and register it there to get the manifest number.</p>
+ <div class="row"><button id="m_check" type="button">Check live &amp; review</button></div>
+ <div id="m_checkmsg"></div>
+ <div id="m_review" style="display:none">
+  <pre id="m_json"></pre>
+  <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="m_ok" style="width:auto"> I (Alex) approve creating this transfer template.</label>
+  <div class="row" style="margin-top:8px"><button id="m_send" disabled>Create transfer template in METRC</button></div>
+ </div>
+ <div id="m_sendmsg"></div>
+</div>
+</main>
 <main>
-<p class="note">Writes go through METRC Command's logged write route (create package, create testing sample, finish packages only); every call is recorded with this approval in metrc_write_log. Reads use the METRC Command mirror plus a live check right before sending.</p>
+<p class="note">Writes go through METRC Command's logged write route (create package, create testing sample, finish packages, outgoing transfer templates only); every call is recorded with this approval in metrc_write_log. Reads use the METRC Command mirror plus a live check right before sending.</p>
 </main>
 <script>
 const FD_PREFIX = "1A4000B000281080000";
@@ -356,7 +400,7 @@ $("send").onclick = async () => {
 };
 
 /* ---------- Tabs ---------- */
-const PANES = { tabA: "paneA", tabB: "paneB", tabC: "paneC" };
+const PANES = { tabA: "paneA", tabB: "paneB", tabC: "paneC", tabD: "paneD" };
 Object.keys(PANES).forEach(t => $(t).onclick = () => Object.entries(PANES).forEach(([k, p]) => { $(p).style.display = k === t ? "" : "none"; $(k).classList.toggle("on", k === t); }));
 
 /* ---------- Tab B: tagged bags ---------- */
@@ -770,5 +814,166 @@ $("t_send").onclick = async () => {
   } catch (e) { msg("t_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
 };
 tCalc();
+
+/* ---------- Tab D: create manifest (outgoing transfer template) ---------- */
+const MDESTS = [
+  { lic: "404R-00220", name: "Next1 Labs — Henderson lab (404R-00220)", short: "Next1", type: "Affiliated" },
+  { lic: "405R-00037", name: "Kaycha CO LLC — testing lab (405R-00037)", short: "Kaycha", type: "Transfer to Testing Facility" },
+  { lic: "404R-00301", name: "FD Production (404R-00301)", short: "FD", type: "Affiliated" }];
+const MLICSHORT = { "404R-00301": "FD", "404R-00220": "Next1" };
+const M = { list: [], sel: [], drivers: [], payload: null, checked: false, lic: "404R-00301" };
+const pad2 = n => String(n).padStart(2, "0");
+const localDT = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+$("m_dest").innerHTML = MDESTS.map(d => `<option value="${d.lic}">${esc(d.name)}</option>`).join("");
+(function () { const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); $("m_dep").value = localDT(d); d.setHours(d.getHours() + 2); $("m_arr").value = localDT(d); })();
+const mInv = () => { M.checked = false; M.payload = null; $("m_review").style.display = "none"; $("m_ok").checked = false; $("m_send").disabled = true; msg("m_checkmsg", "", ""); };
+const mText = x => {
+  const flags = [x.on_manifest ? "ON MANIFEST " + x.on_manifest : "", x.on_template ? "on template #" + x.on_template : "", x.lab && x.lab !== "TestPassed" ? x.lab : ""].filter(Boolean).join(", ");
+  const who = x.sample ? (x.parent ? "sample of " + x.parent.slice(-5) : "sample") : (x.growers || "origin unknown");
+  return `${x.label.slice(-5)} · ${x.item} · ${fmt(x.qty, 2)} ${x.uom} · ${x.packaged || ""} · ${who}${x.note ? " — " + x.note.slice(0, 60) : ""}${flags ? " [" + flags + "]" : ""}`;
+};
+function mDefaults() {
+  const kind = $("m_kind").value, from = $("m_lic").value;
+  let dest = kind === "samples" ? "405R-00037" : (from === "404R-00220" ? "404R-00301" : "404R-00220");
+  $("m_dest").value = dest; mDest();
+}
+function mDest() {
+  const d = MDESTS.find(x => x.lic === $("m_dest").value);
+  $("m_type").value = d.type; mName(); mInv();
+}
+function mName() {
+  const d = MDESTS.find(x => x.lic === $("m_dest").value), dep = $("m_dep").value || localDT(new Date());
+  const hasS = M.sel.some(x => x.sample), hasC = M.sel.some(x => !x.sample);
+  const what = M.sel.length ? (hasS && hasC ? "Crude + Samples" : hasS ? "Samples" : "Decarbed Crude") : ($("m_kind").value === "samples" ? "Samples" : "Decarbed Crude");
+  $("m_name").value = `${what} ${MLICSHORT[$("m_lic").value] || $("m_lic").value} to ${d.short} ${dep.slice(5, 7)}-${dep.slice(8, 10)}-${dep.slice(0, 4)}`;
+}
+async function mLoad() {
+  $("m_pick").innerHTML = `<option value="">Loading…</option>`;
+  try { M.list = (await rq("manifest_items", { kind: $("m_kind").value, license: $("m_lic").value, all: $("m_old").checked })) || []; }
+  catch (e) { M.list = []; $("m_pick").innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
+  const what = $("m_kind").value === "samples" ? "test sample" : "decarbed crude";
+  $("m_pick").innerHTML = `<option value="">— ${M.list.length} ${what} package(s) at ${esc($("m_lic").value)}${$("m_old").checked ? "" : " from the last month"} —</option>` +
+    M.list.map((x, i) => `<option value="${i}" title="${esc((x.harvests || "") + (x.note ? " | " + x.note : ""))}">${esc(mText(x))}</option>`).join("");
+  $("m_pickinfo").textContent = "";
+}
+function mRender() {
+  if (!M.sel.length) { $("m_items").innerHTML = `<p class="note">No packages added yet.</p>`; mName(); return; }
+  const tot = {}; M.sel.forEach(x => tot[x.uom] = (tot[x.uom] || 0) + Number(x.qty));
+  $("m_items").innerHTML = `<table><tr><th>Tag</th><th>Item</th><th>Qty</th><th>Packaged</th><th>Origin / note</th><th></th></tr>` +
+    M.sel.map((x, i) => `<tr><td>${esc(x.label)}</td><td>${esc(x.item)}${x.sample ? ' <span class="tag info">sample</span>' : ""}</td><td class="n">${fmt(x.qty, 2)} ${esc(x.uom)}</td><td>${esc(x.packaged || "")}</td>
+      <td>${esc(x.sample ? (x.parent ? "Sample of " + x.parent : "") : (x.growers || ""))}${x.note ? '<br><span class="note">' + esc(x.note.slice(0, 90)) + "</span>" : ""}${x.on_manifest ? ' <span class="tag bad">on manifest ' + esc(x.on_manifest) + "</span>" : ""}${x.on_template ? ' <span class="tag warn">on template #' + esc(x.on_template) + "</span>" : ""}</td>
+      <td><button class="sec" data-mrm="${i}" type="button" style="padding:2px 8px;font-size:11px">Remove</button></td></tr>`).join("") +
+    `<tr><td colspan="2"><b>${M.sel.length} package(s)</b></td><td class="n"><b>${Object.entries(tot).map(([u, q]) => fmt(q, 2) + " " + esc(u)).join(" + ")}</b></td><td colspan="3">${tot.g ? fmt(tot.g / G, 2) + " lb" : ""}</td></tr></table>`;
+  mName();
+}
+function mAdd(x) { if (!x || M.sel.some(y => y.label === x.label)) return; M.sel.push(x); }
+$("m_add").onclick = () => { mAdd(M.list[$("m_pick").value]); mRender(); mInv(); };
+$("m_addall").onclick = () => { M.list.filter(x => !x.on_manifest).forEach(mAdd); mRender(); mInv(); };
+$("m_pick").onchange = () => { const x = M.list[$("m_pick").value]; $("m_pickinfo").textContent = x ? (x.sample ? (x.parent ? "Sample of " + x.parent : "") : `Grown by ${x.growers || "—"} · harvests: ${x.harvests || "—"}`) + (x.note ? " · " + x.note : "") : ""; };
+$("m_items").addEventListener("click", e => { const i = e.target.dataset.mrm; if (i == null) return; M.sel.splice(Number(i), 1); mRender(); mInv(); });
+$("m_kind").onchange = () => { mDefaults(); mLoad(); };
+$("m_lic").onchange = () => { if (M.sel.length && !confirm("Changing the license clears the packages already added. Continue?")) { $("m_lic").value = M.lic; return; } M.lic = $("m_lic").value; M.sel = []; mRender(); mDefaults(); mLoad(); };
+$("m_old").onchange = mLoad;
+$("m_refresh").onclick = mLoad;
+$("m_dest").onchange = mDest;
+$("m_dep").addEventListener("change", () => { const d = new Date($("m_dep").value), a = new Date($("m_arr").value); if (!(a > d)) { d.setHours(d.getHours() + 2); $("m_arr").value = localDT(d); } mName(); mInv(); });
+["m_type", "m_route", "m_dname", "m_docc", "m_ddl", "m_vmake", "m_vmodel", "m_vplate", "m_arr", "m_name"].forEach(id => $(id).addEventListener("input", mInv));
+
+async function mDrivers() {
+  try { M.drivers = (await rq("drivers", {})) || []; } catch (e) { M.drivers = []; }
+  const grp = c => M.drivers.map((d, i) => [d, i]).filter(([d]) => (d.company === "Next1 Labs") === c);
+  $("m_drv").innerHTML = `<option value="">— choose a driver —</option>` +
+    `<optgroup label="Next1 Labs">${grp(true).map(([d, i]) => `<option value="${i}">${esc(d.name)}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Kaycha couriers / others">${grp(false).map(([d, i]) => `<option value="${i}">${esc(d.name)} (${esc(d.company || "")})</option>`).join("")}</optgroup>` +
+    `<option value="new">+ Someone else (type details below)</option>`;
+  const alex = M.drivers.findIndex(d => d.name === "Alex Patacchiola"); if (alex >= 0) { $("m_drv").value = alex; mDriver(); }
+}
+function mDriver() {
+  const v = $("m_drv").value, d = M.drivers[v];
+  if (v === "new" || !d) { ["m_dname", "m_docc", "m_ddl", "m_vmake", "m_vmodel", "m_vplate"].forEach(id => $(id).value = ""); $("m_veh").innerHTML = `<option value="">Type the vehicle below</option>`; mInv(); return; }
+  $("m_dname").value = d.name; $("m_docc").value = d.occ || ""; $("m_ddl").value = d.dl || "";
+  $("m_veh").innerHTML = (d.vehicles || []).map((x, i) => `<option value="${i}">${esc(x.make)} ${esc(x.model)} · ${esc(x.plate)}</option>`).join("") + `<option value="other">Other vehicle (type below)</option>`;
+  $("m_veh").value = 0; mVeh();
+}
+function mVeh() {
+  const d = M.drivers[$("m_drv").value], x = d && d.vehicles ? d.vehicles[$("m_veh").value] : null;
+  $("m_vmake").value = x ? x.make : ""; $("m_vmodel").value = x ? x.model : ""; $("m_vplate").value = x ? x.plate : ""; mInv();
+}
+$("m_drv").onchange = mDriver;
+$("m_veh").onchange = mVeh;
+
+function mProblems() {
+  const p = [], from = $("m_lic").value, dest = $("m_dest").value, type = $("m_type").value;
+  if (!M.sel.length) p.push("Add at least one package.");
+  if (dest === from) p.push("Destination is the same license as the sender.");
+  if (dest === "405R-00037" && type !== "Transfer to Testing Facility") p.push("Kaycha transfers must be 'Transfer to Testing Facility'.");
+  if (dest !== "405R-00037" && type === "Transfer to Testing Facility") p.push("'Transfer to Testing Facility' is only for Kaycha.");
+  if (dest === "405R-00037" && M.sel.some(x => !x.sample)) p.push("Only test samples can go to Kaycha — remove the crude packages.");
+  ["m_dname", "m_docc", "m_ddl", "m_vmake", "m_vmodel", "m_vplate"].forEach(id => { if (!$(id).value.trim()) p.push("Fill in " + $(id).previousElementSibling.textContent.toLowerCase() + "."); });
+  if (!$("m_dep").value || !$("m_arr").value) p.push("Set departure and arrival times.");
+  else if (!(new Date($("m_arr").value) > new Date($("m_dep").value))) p.push("Arrival must be after departure.");
+  if (M.sel.some(x => x.on_manifest)) p.push("Some packages are already on an open manifest (" + M.sel.filter(x => x.on_manifest).map(x => x.label.slice(-5) + " → " + x.on_manifest).join(", ") + ").");
+  return p;
+}
+function mBuild() {
+  const from = $("m_lic").value, dep = $("m_dep").value + ":00.000", arr = $("m_arr").value + ":00.000";
+  const drv = { DriverName: $("m_dname").value.trim(), DriverOccupationalLicenseNumber: $("m_docc").value.trim(), DriverLicenseNumber: $("m_ddl").value.trim(),
+    PhoneNumberForQuestions: null, VehicleMake: $("m_vmake").value.trim(), VehicleModel: $("m_vmodel").value.trim(), VehicleLicensePlateNumber: $("m_vplate").value.trim().toUpperCase() };
+  return [{ Name: $("m_name").value.trim(), ...drv, TransporterFacilityLicenseNumber: null,
+    Destinations: [{ RecipientLicenseNumber: $("m_dest").value, TransferTypeName: $("m_type").value, PlannedRoute: $("m_route").value.trim() || "follow gps",
+      EstimatedDepartureDateTime: dep, EstimatedArrivalDateTime: arr,
+      Transporters: [{ TransporterFacilityLicenseNumber: from, ...drv, TransporterDetails: null, IsLayover: false, EstimatedDepartureDateTime: dep, EstimatedArrivalDateTime: arr }],
+      Packages: M.sel.map(x => ({ PackageLabel: x.label, WholesalePrice: null })) }] }];
+}
+$("m_check").onclick = async () => {
+  mInv();
+  const p = mProblems(); if (p.length) return msg("m_checkmsg", "e", p.map(esc).join("<br>"));
+  msg("m_checkmsg", "i", `Checking ${M.sel.length} package(s) live in METRC…`);
+  try {
+    const lic = $("m_lic").value, ids = (await rq("verify_start", { labels: M.sel.map(x => x.label), license: lic }));
+    let res; for (let k = 0; k < 25; k++) { await sleep(1500); res = (await rq("verify_result", { ids: ids.map(x => x.id) })); if (res.every(x => x.state === "done")) break; }
+    const bad = res.map((r, i) => { const x = M.sel[i];
+      if (r.state !== "done") return `${x.label.slice(-5)}: no answer from METRC yet`;
+      if (r.status !== "200" || !r.label) return `${x.label.slice(-5)}: not found at ${lic} (already moved?)`;
+      if (r.finished === "true") return `${x.label.slice(-5)}: finished`;
+      if (r.on_hold === "true") return `${x.label.slice(-5)}: on hold`;
+      if (Number(r.qty) <= 0) return `${x.label.slice(-5)}: empty`;
+      return ""; }).filter(Boolean);
+    res.forEach((r, i) => { if (r.qty) M.sel[i].qty = Number(r.qty); if (r.lab) M.sel[i].lab = r.lab; });
+    mRender();
+    if (bad.length) return msg("m_checkmsg", "e", "Fix these before creating the template:<br>" + bad.map(esc).join("<br>"));
+    const notPassed = M.sel.filter(x => !x.sample && x.lab && !/Passed/.test(x.lab));
+    M.payload = mBuild(); M.checked = true;
+    const d = MDESTS.find(x => x.lic === $("m_dest").value), b = M.payload[0];
+    msg("m_checkmsg", notPassed.length ? "i" : "o", `All ${M.sel.length} package(s) are active at ${esc(lic)}. <b>${esc(b.Name)}</b>: ${esc(lic)} → ${esc(d.name)} as <b>${esc($("m_type").value)}</b> · driver ${esc(b.DriverName)} (${esc(b.VehicleMake)} ${esc(b.VehicleModel)} ${esc(b.VehicleLicensePlateNumber)}) · departs ${esc($("m_dep").value.replace("T", " "))}, arrives ${esc($("m_arr").value.replace("T", " "))}.` +
+      (notPassed.length ? `<br><span class="tag warn">Not test-passed yet: ${esc(notPassed.map(x => x.label.slice(-5) + " (" + x.lab + ")").join(", "))}</span> — METRC may refuse to transfer these.` : ""));
+    $("m_json").textContent = JSON.stringify(M.payload, null, 1);
+    $("m_review").style.display = "";
+  } catch (e) { msg("m_checkmsg", "e", esc(e.message)); }
+};
+$("m_ok").onchange = () => { $("m_send").disabled = !($("m_ok").checked && M.checked); };
+$("m_send").onclick = async () => {
+  if (!M.checked || !M.payload || !$("m_ok").checked) return;
+  $("m_send").disabled = true;
+  const lic = $("m_lic").value, b = M.payload[0], dst = b.Destinations[0];
+  const stamp = new Date().toLocaleString();
+  const approval = `Alex approved via Manifest builder ${stamp}: ${dst.Packages.length} pkg(s) ${lic} -> ${dst.RecipientLicenseNumber}, ${dst.TransferTypeName}, driver ${b.DriverName}, ${b.VehicleMake} ${b.VehicleModel} ${b.VehicleLicensePlateNumber}, depart ${dst.EstimatedDepartureDateTime.slice(0, 16)} arrive ${dst.EstimatedArrivalDateTime.slice(0, 16)}`;
+  msg("m_sendmsg", "i", "Creating the transfer template in METRC…");
+  try {
+    const rid = (await rq("write", { method: "POST", path: "/transfers/v2/templates/outgoing", license: lic, body: M.payload, approval }));
+    let out = null;
+    for (let k = 0; k < 40 && !out; k++) { await sleep(1500); const r = (await rq("write_result", { rid: Number(rid) })); if (r.done) { let inner = {}; try { inner = JSON.parse(r.content); } catch (e) {} out = { status: inner.status, body: inner.body ?? r.content, log: inner.log_id }; } }
+    if (!out) throw new Error("No response from METRC after 60 s — check Transfers → Templates in METRC before retrying.");
+    if (out.status !== 200) { $("m_send").disabled = false; return msg("m_sendmsg", "e", `METRC refused the template (HTTP ${out.status}). Nothing was created.<br><code>${esc(out.body)}</code>`); }
+    let id = ""; try { id = (JSON.parse(out.body).Ids || [])[0] || ""; } catch (e) {}
+    const dv = M.drivers[$("m_drv").value];
+    try { await rq("driver_save", { name: b.DriverName, occ: b.DriverOccupationalLicenseNumber, dl: b.DriverLicenseNumber, make: b.VehicleMake, model: b.VehicleModel, plate: b.VehicleLicensePlateNumber,
+      company: dv ? dv.company : (dst.RecipientLicenseNumber === "405R-00037" ? "Kaycha" : "Other") }); } catch (e) {}
+    msg("m_sendmsg", "o", `<b>Template created${id ? " (#" + esc(id) + ")" : ""}: ${esc(b.Name)}</b> — ${dst.Packages.length} package(s). Logged (write log #${esc(out.log)}).<br>Next: in METRC open <b>Transfers → Templates</b> at ${esc(lic)}, check it and click <b>Register</b> to get the manifest number.`);
+    M.sel = []; mRender(); mInv(); mLoad(); mDrivers();
+  } catch (e) { msg("m_sendmsg", "e", esc(e.message) + " — check METRC Transfers → Templates before retrying."); }
+};
+let tabDLoaded = false;
+$("tabD").addEventListener("click", () => { if (tabDLoaded) return; tabDLoaded = true; mDefaults(); mRender(); mLoad(); mDrivers(); });
 </script>
 </body></html>
