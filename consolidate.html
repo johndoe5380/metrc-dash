@@ -731,12 +731,13 @@ function tCalc() {
     (cur + 1e-9 < min ? ` <span class="tag bad">below MED minimum</span>` : "") +
     (!sel.length ? ` <span class="tag bad">no tests picked</span>` : (sel.length === 1 && sel[0] === "R&D Testing") ? "" :
       (covered.length ? ` <span class="tag ok">RTA covers ${esc(covered.join(", "))}${nextDue ? " · next full panel due by " + esc(nextDue) + " (" + dayDiff(nextDue, sd) + " days)" : ""}</span>` : "") +
-      (uncovered.length ? ` <span class="tag bad">required — RTA ongoing test due or not covered: ${esc(uncovered.join(", "))}</span>` : ""));
+      (uncovered.length ? (RTA.length ? ` <span class="tag bad">required — RTA ongoing test due or not covered: ${esc(uncovered.join(", "))}</span>` : ` <span class="tag warn">RTA status not loaded — can't tell if ${esc(uncovered.join(", "))} are covered (retry above)</span>`) : ""));
 }
 /* ---- Reduced Testing Allowance (process validation) status, from METRC Command ---- */
-var RTA = [];
+var RTA = [], RTA_ERR = "";
 async function rtaLoad() {
-  try { RTA = (await rq("rta", {})) || []; } catch (e) { RTA = []; }
+  RTA_ERR = ""; try { RTA = (await rq("rta", {})) || []; } catch (e) { RTA = []; RTA_ERR = e.message || "error"; }
+  if (!RTA.length) { $("t_pvinfo").innerHTML = `<span class="tag bad">RTA status didn't load${RTA_ERR ? " (" + esc(RTA_ERR.slice(0, 80)) + ")" : ""}</span> <button class="sec" type="button" style="padding:2px 8px;font-size:11px" onclick="rtaLoad()">Retry</button>`; tCalc(); return; }
   const today = $("date").value, act = RTA.filter(r => r.applicable);
   $("t_pvinfo").innerHTML = act.length ? "<b>Reduced Testing Allowance (Decarbed Crude):</b> " + act.map(r => {
       const left = r.due ? dayDiff(r.due, today) : null;
