@@ -33,7 +33,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 </style></head>
 <body>
 <header><a href="./" style="float:right;color:#4EFEFF;font-size:12px;text-decoration:none">← METRC Command</a><b>CONSOLIDATE BAGS → METRC</b><span>Build one consolidated package from biomass bags and finish the bags · FD Production</span></header>
-<nav class="tabs"><button id="tabA" class="on">Bags without tags (match by weight)</button><button id="tabB">Tagged bags (manifest / source / range / list)</button><button id="tabC">Decarbed crude &amp; test sample</button><button id="tabD">Manifest from Bailey (crude / samples)</button><button id="tabE">Biomass Henderson → Bailey</button></nav>
+<nav class="tabs"><button id="tabA" class="on">Bags without tags (match by weight)</button><button id="tabB">Tagged bags (manifest / source / range / list)</button><button id="tabC">Decarbed crude &amp; test sample</button><button id="tabD">Manifest from Bailey (crude / samples)</button><button id="tabE">Biomass Henderson → Bailey</button><button id="tabF">Henderson lab (distillate / samples)</button></nav>
 <main id="paneA">
 
 <div class="card"><h2>1 · Source</h2>
@@ -278,6 +278,108 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
  <div id="h_sendmsg"></div>
 </div>
 </main>
+<main id="paneF" style="display:none">
+<p class="note" style="margin:0 0 10px">Henderson lab · Next1 Labs <b>404R-00220</b>. New Henderson tags are <code>1A4000B000284ED000</code> + the last 6 digits.</p>
+<div class="card"><h2>1 · Make bulk distillate from decarbed crude</h2>
+ <p class="note">Add one or more crude packages and how many grams of each went into the run. Partial amounts are fine — anything not fully used stays open with its remaining weight; crude that's used up can be finished.</p>
+ <div class="grid">
+  <div class="w4"><label>Add a decarbed crude package <button class="sec" id="dz_refresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label>
+   <div class="row" style="flex-wrap:nowrap"><select id="dz_pick" style="flex:1"><option value="">Loading…</option></select><button class="sec" id="dz_add" type="button">Add</button></div></div>
+ </div>
+ <div id="dz_items" style="margin-top:10px"></div>
+ <div class="grid" style="margin-top:10px">
+  <div><label>New distillate tag — last 6 digits</label><input id="dz_newtag" inputmode="numeric" maxlength="6" placeholder="e.g. 146995"><div class="note" id="dz_newtagfull"></div></div>
+  <div><label>Item</label><input id="dz_item" value="Bulk Distillate" list="dz_items_dl"><datalist id="dz_items_dl"><option>Bulk Distillate</option><option>Distillate Refined</option></datalist></div>
+  <div><label>Distillate out (g)</label><input id="dz_out" inputmode="decimal"><div class="note" id="dz_yield"></div></div>
+  <div><label>Production batch #</label><input id="dz_pb" placeholder="N1BD121826"></div>
+  <div><label>Date</label><input type="date" id="dz_date"></div>
+  <div><label>Location</label><input id="dz_loc" value="Inventory"></div>
+  <div class="w2"><label>Note (optional)</label><input id="dz_note" placeholder="e.g. Dream Crop Test (Vireo)"></div>
+  <div class="w4"><label class="row" style="color:var(--ink);font-size:13px;margin:0"><input type="checkbox" id="dz_finish" style="width:auto" checked> Finish crude packages that are fully used</label></div>
+ </div>
+ <div class="row" style="margin-top:8px"><button id="dz_verify" type="button">Check live &amp; review</button></div>
+ <div id="dz_verifymsg"></div>
+ <div id="dz_approve" style="display:none">
+  <pre id="dz_payload"></pre>
+  <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="dz_ok" style="width:auto"> I (Alex) approve creating this distillate package<span id="dz_okfin"></span>.</label>
+  <div class="row" style="margin-top:8px"><button id="dz_send" disabled>Create distillate package in METRC</button></div>
+ </div>
+ <div id="dz_sendmsg"></div>
+</div>
+
+<div class="card"><h2>2 · Create a test sample</h2>
+ <div class="grid">
+  <div class="w4"><label>Pick a source package — distillate first, or search any concentrate <button class="sec" id="sz_refresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label>
+   <div class="row" style="flex-wrap:nowrap"><input id="sz_q" placeholder="Search item, tag or batch (optional)" style="max-width:260px"><select id="sz_pick" style="flex:1"><option value="">Loading…</option></select></div>
+   <div class="note" id="sz_pickinfo"></div></div>
+  <div class="w2"><label>Source tag (full)</label><input id="sz_src" placeholder="1A4000B000284ED000…"></div>
+  <div><label>Sample tag — last 6 digits</label><input id="sz_newtag" inputmode="numeric" maxlength="6"><div class="note" id="sz_newtagfull"></div></div>
+  <div><label>Source batch size (g)</label><input id="sz_batch" inputmode="decimal"></div>
+  <div><label>Sample amount (g)</label><input id="sz_qty" inputmode="decimal"></div>
+  <div><label>Date</label><input type="date" id="sz_date"></div>
+  <div><label>Location</label><input id="sz_loc" value="Inventory"></div>
+  <div><label>Note (optional)</label><input id="sz_note"></div>
+ </div>
+ <div class="row" style="margin-top:10px"><b style="font-size:13px">Tests</b>
+  <button class="sec" type="button" id="sz_pFull" style="padding:2px 8px;font-size:11px">Full panel</button>
+  <button class="sec" type="button" id="sz_pPot" style="padding:2px 8px;font-size:11px">Potency only</button>
+  <button class="sec" type="button" id="sz_pNone" style="padding:2px 8px;font-size:11px">Clear</button></div>
+ <div id="sz_tests" class="row" style="gap:12px;margin:6px 0"></div>
+ <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="sz_pv" style="width:auto"> Process validation testing sample</label>
+ <div class="note" id="sz_calc" style="margin-top:6px"></div>
+ <div class="row" style="margin-top:8px"><button id="sz_verify" type="button">Check live &amp; review</button></div>
+ <div id="sz_verifymsg"></div>
+ <div id="sz_approve" style="display:none">
+  <pre id="sz_payload"></pre>
+  <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="sz_ok" style="width:auto"> I (Alex) approve creating this test sample.</label>
+  <div class="row" style="margin-top:8px"><button id="sz_send" disabled>Create test sample in METRC</button></div>
+ </div>
+ <div id="sz_sendmsg"></div>
+</div>
+<div class="card"><h2>3 · Manifest test samples to Kaycha</h2>
+ <div class="grid">
+  <div><label>From</label><select id="q_lic" disabled><option value="404R-00220">Henderson · Next1 Labs (404R-00220)</option></select></div>
+  <div><label>Kind</label><select id="q_kind" disabled><option value="samples">Test samples</option></select></div>
+  <div class="w2" style="align-self:end"><label class="row" style="color:var(--ink);font-size:13px;margin:0"><input type="checkbox" id="q_old" style="width:auto"> Include batches older than 1 month</label></div>
+  <div class="w4"><label>Add a package <button class="sec" id="q_refresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label>
+   <div class="row" style="flex-wrap:nowrap"><select id="q_pick" style="flex:1"><option value="">Loading…</option></select><button class="sec" id="q_add" type="button">Add</button><button class="sec" id="q_addall" type="button">Add all</button></div>
+   <div class="note" id="q_pickinfo"></div></div>
+ </div>
+ <div id="q_items" style="margin-top:10px"></div>
+</div>
+<div class="card"><h2>3b · Destination, driver &amp; times</h2>
+ <div class="grid">
+  <div class="w2"><label>Destination</label><select id="q_dest"></select></div>
+  <div><label>Transfer type</label><select id="q_type"><option>Affiliated</option><option>Infusion Transfers</option><option>Transfer to Testing Facility</option></select></div>
+  <div><label>Planned route</label><input id="q_route" value="follow gps"></div>
+  <div class="w2"><label>Driver</label><select id="q_drv"><option value="">Loading…</option></select></div>
+  <div class="w2"><label>Vehicle</label><select id="q_veh"></select></div>
+  <div><label>Driver name</label><input id="q_dname"></div>
+  <div><label>Occupational license #</label><input id="q_docc"></div>
+  <div><label>Driver's license #</label><input id="q_ddl"></div>
+  <div><label>Phone for questions</label><select id="q_phsel"><option value="">Loading…</option></select></div>
+  <div><label>Vehicle make</label><input id="q_vmake"></div>
+  <div><label>Vehicle model</label><input id="q_vmodel"></div>
+  <div><label>Plate</label><input id="q_vplate"></div>
+  <div><label>Phone number</label><input id="q_phone" inputmode="tel" placeholder="e.g. 720-202-0332"></div>
+  <div class="w2"><label>Estimated departure</label><input type="datetime-local" id="q_dep"></div>
+  <div class="w2"><label>Estimated arrival</label><input type="datetime-local" id="q_arr"></div>
+  <div class="w4"><label>Template name</label><input id="q_name"></div>
+ </div>
+</div>
+<div class="card"><h2>3c · Check &amp; create the template</h2>
+ <p class="note">Checks every package live in METRC (about 1 call each), then creates an outgoing transfer <b>template</b>. METRC's API can't register a manifest: open Transfers → Templates in METRC and register it there to get the manifest number.</p>
+ <div class="row"><button id="q_check" type="button">Check live &amp; review</button></div>
+ <div id="q_checkmsg"></div>
+ <div id="q_review" style="display:none">
+  <pre id="q_json"></pre>
+  <label class="row" style="color:var(--ink);font-size:13px"><input type="checkbox" id="q_ok" style="width:auto"> I (Alex) approve creating this transfer template.</label>
+  <div class="row" style="margin-top:8px"><button id="q_send" disabled>Create transfer template in METRC</button></div>
+ </div>
+ <div id="q_sendmsg"></div>
+</div>
+
+</main>
 <main>
 <p class="note">Writes go through METRC Command's logged write route (create package, create testing sample, finish packages, outgoing transfer templates only); every call is recorded with this approval in metrc_write_log. Reads use the METRC Command mirror plus a live check right before sending.</p>
 </main>
@@ -450,7 +552,7 @@ $("send").onclick = async () => {
 };
 
 /* ---------- Tabs ---------- */
-const PANES = { tabA: "paneA", tabB: "paneB", tabC: "paneC", tabD: "paneD", tabE: "paneE" };
+const PANES = { tabA: "paneA", tabB: "paneB", tabC: "paneC", tabD: "paneD", tabE: "paneE", tabF: "paneF" };
 Object.keys(PANES).forEach(t => $(t).onclick = () => Object.entries(PANES).forEach(([k, p]) => { $(p).style.display = k === t ? "" : "none"; $(k).classList.toggle("on", k === t); }));
 
 /* ---------- Tab B: tagged bags ---------- */
@@ -1160,11 +1262,367 @@ $("h_send").onclick = async () => {
 let tabELoaded = false;
 $("tabE").addEventListener("click", () => { if (tabELoaded) return; tabELoaded = true; hRender(); hLoad(); hMans(); hDrivers(); });
 
+/* ---------- Tab F section 3: manifest Henderson test samples (clone of Tab D, license 404R-00220) ---------- */
+const Q = { list: [], sel: [], drivers: [], payload: null, checked: false, lic: "404R-00220" };
+$("q_dest").innerHTML = MDESTS.map(d => `<option value="${d.lic}">${esc(d.name)}</option>`).join("");
+(function () { const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); $("q_dep").value = localDT(d); d.setHours(d.getHours() + 2); $("q_arr").value = localDT(d); })();
+const qInv = () => { Q.checked = false; Q.payload = null; $("q_review").style.display = "none"; $("q_ok").checked = false; $("q_send").disabled = true; msg("q_checkmsg", "", ""); };
+const qText = x => {
+  const flags = [x.on_manifest ? "ON MANIFEST " + x.on_manifest : "", x.on_template ? "on template #" + x.on_template : "", x.lab && x.lab !== "TestPassed" ? x.lab : ""].filter(Boolean).join(", ");
+  const who = x.sample ? (x.parent ? "sample of " + x.parent.slice(-5) : "sample") : (x.growers || "origin unknown");
+  return `${x.label.slice(-5)} · ${x.item} · ${fmt(x.qty, 2)} ${x.uom} · ${x.packaged || ""} · ${who}${x.note ? " — " + x.note.slice(0, 60) : ""}${flags ? " [" + flags + "]" : ""}`;
+};
+function qDefaults() {
+  const kind = $("q_kind").value, from = $("q_lic").value;
+  let dest = kind === "samples" ? "405R-00037" : (from === "404R-00220" ? "404R-00301" : "404R-00220");
+  $("q_dest").value = dest; qDest();
+}
+function qDest() {
+  const d = MDESTS.find(x => x.lic === $("q_dest").value);
+  $("q_type").value = d.type; qName(); qInv();
+}
+function qName() {
+  const d = MDESTS.find(x => x.lic === $("q_dest").value), dep = $("q_dep").value || localDT(new Date());
+  const hasS = Q.sel.some(x => x.sample), hasC = Q.sel.some(x => !x.sample);
+  const what = Q.sel.length ? (hasS && hasC ? "Crude + Samples" : hasS ? "Samples" : "Decarbed Crude") : ($("q_kind").value === "samples" ? "Samples" : "Decarbed Crude");
+  $("q_name").value = `${what} ${MLICSHORT[$("q_lic").value] || $("q_lic").value} to ${d.short} ${dep.slice(5, 7)}-${dep.slice(8, 10)}-${dep.slice(0, 4)}`;
+}
+async function qLoad() {
+  $("q_pick").innerHTML = `<option value="">Loading…</option>`;
+  try { Q.list = (await rq("manifest_items", { kind: $("q_kind").value, license: $("q_lic").value, all: $("q_old").checked })) || []; }
+  catch (e) { Q.list = []; $("q_pick").innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
+  const what = $("q_kind").value === "samples" ? "test sample" : "decarbed crude";
+  $("q_pick").innerHTML = `<option value="">— ${Q.list.length} ${what} package(s) at ${esc($("q_lic").value)}${$("q_old").checked ? "" : " from the last month"} —</option>` +
+    Q.list.map((x, i) => `<option value="${i}" title="${esc((x.harvests || "") + (x.note ? " | " + x.note : ""))}">${esc(qText(x))}</option>`).join("");
+  $("q_pickinfo").textContent = "";
+}
+function qRender() {
+  if (!Q.sel.length) { $("q_items").innerHTML = `<p class="note">No packages added yet.</p>`; qName(); return; }
+  const tot = {}; Q.sel.forEach(x => tot[x.uom] = (tot[x.uom] || 0) + Number(x.qty));
+  $("q_items").innerHTML = `<table><tr><th>Tag</th><th>Item</th><th>Qty</th><th>Packaged</th><th>Origin / note</th><th></th></tr>` +
+    Q.sel.map((x, i) => `<tr><td>${esc(x.label)}</td><td>${esc(x.item)}${x.sample ? ' <span class="tag info">sample</span>' : ""}</td><td class="n">${fmt(x.qty, 2)} ${esc(x.uom)}</td><td>${esc(x.packaged || "")}</td>
+      <td>${esc(x.sample ? (x.parent ? "Sample of " + x.parent : "") : (x.growers || ""))}${x.note ? '<br><span class="note">' + esc(x.note.slice(0, 90)) + "</span>" : ""}${x.on_manifest ? ' <span class="tag bad">on manifest ' + esc(x.on_manifest) + "</span>" : ""}${x.on_template ? ' <span class="tag warn">on template #' + esc(x.on_template) + "</span>" : ""}</td>
+      <td><button class="sec" data-qrm="${i}" type="button" style="padding:2px 8px;font-size:11px">Remove</button></td></tr>`).join("") +
+    `<tr><td colspan="2"><b>${Q.sel.length} package(s)</b></td><td class="n"><b>${Object.entries(tot).map(([u, q]) => fmt(q, 2) + " " + esc(u)).join(" + ")}</b></td><td colspan="3">${tot.g ? fmt(tot.g / G, 2) + " lb" : ""}</td></tr></table>`;
+  qName();
+}
+function qAdd(x) { if (!x || Q.sel.some(y => y.label === x.label)) return; Q.sel.push(x); }
+$("q_add").onclick = () => { qAdd(Q.list[$("q_pick").value]); qRender(); qInv(); };
+$("q_addall").onclick = () => { Q.list.filter(x => !x.on_manifest).forEach(qAdd); qRender(); qInv(); };
+$("q_pick").onchange = () => { const x = Q.list[$("q_pick").value]; $("q_pickinfo").textContent = x ? (x.sample ? (x.parent ? "Sample of " + x.parent : "") : `Grown by ${x.growers || "—"} · harvests: ${x.harvests || "—"}`) + (x.note ? " · " + x.note : "") : ""; };
+$("q_items").addEventListener("click", e => { const i = e.target.dataset.qrm; if (i == null) return; Q.sel.splice(Number(i), 1); qRender(); qInv(); });
+$("q_kind").onchange = () => { qDefaults(); qLoad(); };
+$("q_lic").onchange = () => { if (Q.sel.length && !confirm("Changing the license clears the packages already added. Continue?")) { $("q_lic").value = Q.lic; return; } Q.lic = $("q_lic").value; Q.sel = []; qRender(); qDefaults(); qLoad(); };
+$("q_old").onchange = qLoad;
+$("q_refresh").onclick = qLoad;
+$("q_dest").onchange = qDest;
+$("q_dep").addEventListener("change", () => { const d = new Date($("q_dep").value), a = new Date($("q_arr").value); if (!(a > d)) { d.setHours(d.getHours() + 2); $("q_arr").value = localDT(d); } qName(); qInv(); });
+["q_type", "q_route", "q_dname", "q_docc", "q_ddl", "q_vmake", "q_vmodel", "q_vplate", "q_arr", "q_name"].forEach(id => $(id).addEventListener("input", qInv));
+
+async function qDrivers() {
+  try { Q.drivers = (await rq("drivers", {})) || []; } catch (e) { Q.drivers = []; }
+  const grp = c => Q.drivers.map((d, i) => [d, i]).filter(([d]) => (d.company === "Next1 Labs") === c);  // Kaycha couriers do pick up at Henderson
+  $("q_drv").innerHTML = `<option value="">— choose a driver —</option>` +
+    `<optgroup label="Next1 Labs">${grp(true).map(([d, i]) => `<option value="${i}">${esc(d.name)}</option>`).join("")}</optgroup>` +
+    (grp(false).length ? `<optgroup label="Kaycha couriers / others">${grp(false).map(([d, i]) => `<option value="${i}">${esc(d.name)} (${esc(d.company || "")})</option>`).join("")}</optgroup>` : "") +
+    `<option value="new">+ Someone else (type details below)</option>`;
+  const alex = Q.drivers.findIndex(d => d.name === "Alex Patacchiola"); if (alex >= 0) { $("q_drv").value = alex; qDriver(); }
+}
+function qDriver() {
+  const v = $("q_drv").value, d = Q.drivers[v];
+  if (v === "new" || !d) { ["q_dname", "q_docc", "q_ddl", "q_vmake", "q_vmodel", "q_vplate"].forEach(id => $(id).value = ""); $("q_veh").innerHTML = `<option value="">Type the vehicle below</option>`; qInv(); return; }
+  $("q_dname").value = d.name; if (d.phone) phSet("q", d.phone); $("q_docc").value = d.occ || ""; $("q_ddl").value = d.dl || "";
+  $("q_veh").innerHTML = (d.vehicles || []).map((x, i) => `<option value="${i}">${esc(x.make)} ${esc(x.model)} · ${esc(x.plate)}</option>`).join("") + `<option value="other">Other vehicle (type below)</option>`;
+  $("q_veh").value = 0; qVeh();
+}
+function qVeh() {
+  const d = Q.drivers[$("q_drv").value], x = d && d.vehicles ? d.vehicles[$("q_veh").value] : null;
+  $("q_vmake").value = x ? x.make : ""; $("q_vmodel").value = x ? x.model : ""; $("q_vplate").value = x ? x.plate : ""; qInv();
+}
+$("q_drv").onchange = qDriver;
+$("q_veh").onchange = qVeh;
+
+function qProblems() {
+  const p = [], from = $("q_lic").value, dest = $("q_dest").value, type = $("q_type").value;
+  if (!Q.sel.length) p.push("Add at least one package.");
+  if (dest === from) p.push("Destination is the same license as the sender.");
+  if (dest === "405R-00037" && type !== "Transfer to Testing Facility") p.push("Kaycha transfers must be 'Transfer to Testing Facility'.");
+  if (dest !== "405R-00037" && type === "Transfer to Testing Facility") p.push("'Transfer to Testing Facility' is only for Kaycha.");
+  if (dest === "405R-00037" && Q.sel.some(x => !x.sample)) p.push("Only test samples can go to Kaycha — remove the crude packages.");
+  if ($("q_phsel").value === "other" && !phNorm($("q_phone").value)) p.push("Phone number needs 10 digits (or pick None).");
+  ["q_dname", "q_docc", "q_ddl", "q_vmake", "q_vmodel", "q_vplate"].forEach(id => { if (!$(id).value.trim()) p.push("Fill in " + $(id).previousElementSibling.textContent.toLowerCase() + "."); });
+  if (!$("q_dep").value || !$("q_arr").value) p.push("Set departure and arrival times.");
+  else if (!(new Date($("q_arr").value) > new Date($("q_dep").value))) p.push("Arrival must be after departure.");
+  if (Q.sel.some(x => x.on_manifest)) p.push("Some packages are already on an open manifest (" + Q.sel.filter(x => x.on_manifest).map(x => x.label.slice(-5) + " → " + x.on_manifest).join(", ") + ").");
+  return p;
+}
+function qBuild() {
+  const from = $("q_lic").value, dep = $("q_dep").value + ":00.000", arr = $("q_arr").value + ":00.000";
+  const drv = { DriverName: $("q_dname").value.trim(), DriverOccupationalLicenseNumber: $("q_docc").value.trim(), DriverLicenseNumber: $("q_ddl").value.trim(),
+    PhoneNumberForQuestions: phVal("q"), VehicleMake: $("q_vmake").value.trim(), VehicleModel: $("q_vmodel").value.trim(), VehicleLicensePlateNumber: $("q_vplate").value.trim().toUpperCase() };
+  return [{ Name: $("q_name").value.trim(), ...drv, TransporterFacilityLicenseNumber: null,
+    Destinations: [{ RecipientLicenseNumber: $("q_dest").value, TransferTypeName: $("q_type").value, PlannedRoute: $("q_route").value.trim() || "follow gps",
+      EstimatedDepartureDateTime: dep, EstimatedArrivalDateTime: arr,
+      Transporters: [{ TransporterFacilityLicenseNumber: from, ...drv, TransporterDetails: null, IsLayover: false, EstimatedDepartureDateTime: dep, EstimatedArrivalDateTime: arr }],
+      Packages: Q.sel.map(x => ({ PackageLabel: x.label, WholesalePrice: null })) }] }];
+}
+$("q_check").onclick = async () => {
+  qInv();
+  const p = qProblems(); if (p.length) return msg("q_checkmsg", "e", p.map(esc).join("<br>"));
+  msg("q_checkmsg", "i", `Checking ${Q.sel.length} package(s) live in METRC…`);
+  try {
+    const lic = $("q_lic").value, ids = (await rq("verify_start", { labels: Q.sel.map(x => x.label), license: lic }));
+    let res; for (let k = 0; k < 25; k++) { await sleep(1500); res = (await rq("verify_result", { ids: ids.map(x => x.id) })); if (res.every(x => x.state === "done")) break; }
+    const bad = res.map((r, i) => { const x = Q.sel[i];
+      if (r.state !== "done") return `${x.label.slice(-5)}: no answer from METRC yet`;
+      if (r.status !== "200" || !r.label) return `${x.label.slice(-5)}: not found at ${lic} (already moved?)`;
+      if (r.finished === "true") return `${x.label.slice(-5)}: finished`;
+      if (r.on_hold === "true") return `${x.label.slice(-5)}: on hold`;
+      if (Number(r.qty) <= 0) return `${x.label.slice(-5)}: empty`;
+      return ""; }).filter(Boolean);
+    res.forEach((r, i) => { if (r.qty) Q.sel[i].qty = Number(r.qty); if (r.lab) Q.sel[i].lab = r.lab; });
+    qRender();
+    if (bad.length) return msg("q_checkmsg", "e", "Fix these before creating the template:<br>" + bad.map(esc).join("<br>"));
+    const notPassed = Q.sel.filter(x => !x.sample && x.lab && !/Passed/.test(x.lab));
+    Q.payload = qBuild(); Q.checked = true;
+    const d = MDESTS.find(x => x.lic === $("q_dest").value), b = Q.payload[0];
+    msg("q_checkmsg", notPassed.length ? "i" : "o", `All ${Q.sel.length} package(s) are active at ${esc(lic)}. <b>${esc(b.Name)}</b>: ${esc(lic)} → ${esc(d.name)} as <b>${esc($("q_type").value)}</b> · driver ${esc(b.DriverName)}${b.PhoneNumberForQuestions ? " · phone " + esc(b.PhoneNumberForQuestions) : " · no phone"} (${esc(b.VehicleMake)} ${esc(b.VehicleModel)} ${esc(b.VehicleLicensePlateNumber)}) · departs ${esc($("q_dep").value.replace("T", " "))}, arrives ${esc($("q_arr").value.replace("T", " "))}.` +
+      (notPassed.length ? `<br><span class="tag warn">Not test-passed yet: ${esc(notPassed.map(x => x.label.slice(-5) + " (" + x.lab + ")").join(", "))}</span> — METRC may refuse to transfer these.` : ""));
+    $("q_json").textContent = JSON.stringify(Q.payload, null, 1);
+    $("q_review").style.display = "";
+  } catch (e) { msg("q_checkmsg", "e", esc(e.message)); }
+};
+$("q_ok").onchange = () => { $("q_send").disabled = !($("q_ok").checked && Q.checked); };
+$("q_send").onclick = async () => {
+  if (!Q.checked || !Q.payload || !$("q_ok").checked) return;
+  $("q_send").disabled = true;
+  const lic = $("q_lic").value, b = Q.payload[0], dst = b.Destinations[0];
+  const stamp = new Date().toLocaleString();
+  const approval = `Alex approved via Manifest builder ${stamp}: ${dst.Packages.length} pkg(s) ${lic} -> ${dst.RecipientLicenseNumber}, ${dst.TransferTypeName}, driver ${b.DriverName}, ${b.VehicleMake} ${b.VehicleModel} ${b.VehicleLicensePlateNumber}, depart ${dst.EstimatedDepartureDateTime.slice(0, 16)} arrive ${dst.EstimatedArrivalDateTime.slice(0, 16)}`;
+  msg("q_sendmsg", "i", "Creating the transfer template in METRC…");
+  try {
+    const rid = (await rq("write", { method: "POST", path: "/transfers/v2/templates/outgoing", license: lic, body: Q.payload, approval }));
+    let out = null;
+    for (let k = 0; k < 40 && !out; k++) { await sleep(1500); const r = (await rq("write_result", { rid: Number(rid) })); if (r.done) { let inner = {}; try { inner = JSON.parse(r.content); } catch (e) {} out = { status: inner.status, body: inner.body ?? r.content, log: inner.log_id }; } }
+    if (!out) throw new Error("No response from METRC after 60 s — check Transfers → Templates in METRC before retrying.");
+    if (out.status !== 200) { $("q_send").disabled = false; return msg("q_sendmsg", "e", `METRC refused the template (HTTP ${out.status}). Nothing was created.<br><code>${esc(out.body)}</code>`); }
+    let id = ""; try { id = (JSON.parse(out.body).Ids || [])[0] || ""; } catch (e) {}
+    const dv = Q.drivers[$("q_drv").value];
+    try { await rq("driver_save", { name: b.DriverName, occ: b.DriverOccupationalLicenseNumber, dl: b.DriverLicenseNumber, make: b.VehicleMake, model: b.VehicleModel, plate: b.VehicleLicensePlateNumber,
+      company: dv ? dv.company : "Other" }); } catch (e) {}
+    if (b.PhoneNumberForQuestions) { try { await rq("phone_save", { phone: b.PhoneNumberForQuestions, label: $("q_phsel").value === "other" ? b.DriverName : "", driver: b.DriverName }); } catch (e) {} phLoad(); }
+    msg("q_sendmsg", "o", `<b>Template created${id ? " (#" + esc(id) + ")" : ""}: ${esc(b.Name)}</b> — ${dst.Packages.length} package(s). Logged (write log #${esc(out.log)}).<br>Next: in METRC open <b>Transfers → Templates</b> at ${esc(lic)}, check it and click <b>Register</b> to get the manifest number.`);
+    Q.sel = []; qRender(); qInv(); qLoad(); qDrivers();
+  } catch (e) { msg("q_sendmsg", "e", esc(e.message) + " — check METRC Transfers → Templates before retrying."); }
+};
+let tabQLoaded = false;
+$("tabF").addEventListener("click", () => { if (tabQLoaded) return; tabQLoaded = true; qDefaults(); qRender(); qLoad(); qDrivers(); });
+
+
+/* ---------- Tab F: Henderson lab — bulk distillate from crude, test samples, sample manifests ---------- */
+const HLIC = "404R-00220", H_PREFIX = "1A4000B000284ED000";
+const hTag = v => { const d = String(v).replace(/\D/g, "").slice(-6); return d.length ? H_PREFIX + d.padStart(6, "0") : ""; };
+async function hLive(labels) {
+  const ids = (await rq("verify_start", { labels, license: HLIC }));
+  let res; for (let k = 0; k < 25; k++) { await sleep(1500); res = (await rq("verify_result", { ids: ids.map(x => x.id) })); if (res.every(x => x.state === "done")) break; }
+  return res;
+}
+async function hWrite(method, path, body, approval) {
+  const rid = (await rq("write", { method, path, license: HLIC, body, approval }));
+  for (let k = 0; k < 40; k++) { await sleep(1500); const r = (await rq("write_result", { rid: Number(rid) })); if (r.done) { let inner = {}; try { inner = JSON.parse(r.content); } catch (e) {} return { status: inner.status, body: inner.body ?? r.content, log: inner.log_id }; } }
+  throw new Error("No response from METRC write after 60 s — check METRC before retrying.");
+}
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+["dz_newtag", "sz_newtag"].forEach(id => $(id).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); const t = hTag(e.target.value); $(id + "full").textContent = t ? "Full tag: " + t : ""; }));
+
+/* --- 1. bulk distillate from partial crude --- */
+const DZ = { list: [], sel: [], verified: false, payload: null };
+$("dz_date").value = todayISO();
+const dzPB = () => { const d = $("dz_date").value; return d ? `N1BD${d.slice(5, 7)}${d.slice(8, 10)}${d.slice(2, 4)}` : ""; };
+$("dz_pb").value = dzPB();
+let dzPBTouched = false; $("dz_pb").addEventListener("input", () => { dzPBTouched = true; });
+$("dz_date").addEventListener("input", () => { if (!dzPBTouched) $("dz_pb").value = dzPB(); dzInv(); });
+const dzInv = () => { DZ.verified = false; DZ.payload = null; $("dz_approve").style.display = "none"; $("dz_ok").checked = false; $("dz_send").disabled = true; };
+async function dzLoad() {
+  $("dz_pick").innerHTML = `<option value="">Loading…</option>`;
+  try { DZ.list = (await rq("h_lab_items", { kind: "crude" })) || []; } catch (e) { DZ.list = []; $("dz_pick").innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
+  $("dz_pick").innerHTML = `<option value="">— ${DZ.list.length} decarbed crude package(s) at Henderson —</option>` +
+    DZ.list.map((x, i) => `<option value="${i}">${esc(x.label.slice(-5))} · ${fmt(x.qty, 2)} ${esc(x.uom)} left · packaged ${esc(x.packaged || "")}${x.lab && x.lab !== "TestPassed" ? " [" + esc(x.lab) + "]" : ""}${x.note ? " — " + esc(x.note.slice(0, 60)) : ""}</option>`).join("");
+}
+function dzRender() {
+  if (!DZ.sel.length) { $("dz_items").innerHTML = `<p class="note">No crude added yet.</p>`; dzYield(); return; }
+  $("dz_items").innerHTML = `<table><tr><th>Crude tag</th><th class="n">Remaining (g)</th><th class="n">Used in this run (g)</th><th>After</th><th></th></tr>` +
+    DZ.sel.map((x, i) => { const left = Number(x.qty) - Number(x.use || 0);
+      return `<tr><td>${esc(x.label)}${x.lab && x.lab !== "TestPassed" ? ' <span class="tag warn">' + esc(x.lab) + "</span>" : ""}</td><td class="n">${fmt(x.qty, 2)}</td>
+      <td class="n"><input class="use dzuse" data-i="${i}" inputmode="decimal" value="${x.use ?? ""}"></td>
+      <td>${left <= 0.005 ? '<span class="tag info">used up' + ($("dz_finish").checked ? " → finish" : "") + "</span>" : fmt(left, 2) + " g stays open"}</td>
+      <td><button class="sec" data-dzrm="${i}" type="button" style="padding:2px 8px;font-size:11px">Remove</button></td></tr>`; }).join("") +
+    `<tr><td><b>${DZ.sel.length} crude package(s)</b></td><td></td><td class="n"><b>${fmt(dzUsed(), 2)} g</b></td><td colspan="2">${fmt(dzUsed() / G, 2)} lb</td></tr></table>`;
+  dzYield();
+}
+const dzUsed = () => DZ.sel.reduce((a, x) => a + (Number(x.use) || 0), 0);
+function dzYield() { const u = dzUsed(), o = Number($("dz_out").value); $("dz_yield").textContent = u > 0 && o > 0 ? `Yield ${fmt(100 * o / u, 1)}% of ${fmt(u, 1)} g crude` : ""; }
+$("dz_add").onclick = () => { const x = DZ.list[$("dz_pick").value]; if (!x || DZ.sel.some(y => y.label === x.label)) return; DZ.sel.push({ ...x, use: Number(x.qty) }); dzRender(); dzInv(); };
+$("dz_items").addEventListener("input", e => { if (!e.target.classList.contains("dzuse")) return; DZ.sel[e.target.dataset.i].use = e.target.value; dzInv(); dzYield();
+  clearTimeout(DZ.t); DZ.t = setTimeout(() => { const pos = e.target.selectionStart, i = e.target.dataset.i; dzRender(); const el = document.querySelector(`.dzuse[data-i="${i}"]`); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (x) {} } }, 700); });
+$("dz_items").addEventListener("click", e => { const i = e.target.dataset.dzrm; if (i == null) return; DZ.sel.splice(Number(i), 1); dzRender(); dzInv(); });
+["dz_out"].forEach(id => $(id).addEventListener("input", () => { dzYield(); dzInv(); }));
+["dz_newtag", "dz_item", "dz_pb", "dz_loc", "dz_note"].forEach(id => $(id).addEventListener("input", dzInv));
+$("dz_finish").onchange = () => { dzRender(); dzInv(); };
+$("dz_refresh").onclick = dzLoad;
+function dzPayload() {
+  const n = $("dz_note").value.trim(), pb = $("dz_pb").value.trim();
+  return [{ Tag: hTag($("dz_newtag").value), Location: $("dz_loc").value.trim() || "Inventory", Sublocation: null, Item: $("dz_item").value.trim(),
+    Quantity: Number($("dz_out").value), UnitOfMeasure: "Grams", PatientLicenseNumber: null, Note: n || null,
+    IsProductionBatch: !!pb, ProductionBatchNumber: pb || null, IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false,
+    ActualDate: $("dz_date").value, Ingredients: DZ.sel.map(x => ({ Package: x.label, Quantity: Number(x.use), UnitOfMeasure: "Grams" })) }];
+}
+const dzToFinish = () => $("dz_finish").checked ? DZ.sel.filter(x => Number(x.qty) - Number(x.use) <= 0.005) : [];
+$("dz_verify").onclick = async () => {
+  dzInv();
+  const p = [], nt = hTag($("dz_newtag").value), out = Number($("dz_out").value);
+  if (!DZ.sel.length) p.push("Add at least one crude package.");
+  DZ.sel.forEach(x => { const u = Number(x.use); if (!(u > 0)) p.push(`${x.label.slice(-5)}: enter grams used.`); else if (u > Number(x.qty) + 0.005) p.push(`${x.label.slice(-5)}: only ${fmt(x.qty, 2)} g left.`); });
+  if (!nt) p.push("Enter the new distillate tag.");
+  if (!(out > 0)) p.push("Enter the distillate weight out.");
+  else if (out > dzUsed()) p.push("Distillate out is more than the crude used.");
+  if (!$("dz_item").value.trim()) p.push("Enter the item name.");
+  if (!$("dz_date").value) p.push("Enter the date.");
+  if (p.length) return msg("dz_verifymsg", "e", p.map(esc).join("<br>"));
+  msg("dz_verifymsg", "i", `Checking ${DZ.sel.length + 1} tag(s) live in METRC…`);
+  try {
+    const res = await hLive([...DZ.sel.map(x => x.label), nt]);
+    const probs = [];
+    res.slice(0, -1).forEach((r, i) => { const x = DZ.sel[i];
+      if (r.status !== "200" || !r.label) return probs.push(`${x.label.slice(-5)} isn't at Henderson.`);
+      if (r.finished === "true") return probs.push(`${x.label.slice(-5)} is finished.`);
+      if (r.on_hold === "true") probs.push(`${x.label.slice(-5)} is on hold.`);
+      if (r.uom !== "Grams") probs.push(`${x.label.slice(-5)} is in ${r.uom}.`);
+      x.qty = Number(r.qty); if (Number(x.use) > x.qty + 0.005) probs.push(`${x.label.slice(-5)} only has ${fmt(x.qty, 2)} g live.`); });
+    const n = res[res.length - 1]; if (n.status === "200" && n.label) probs.push(`Tag ${nt} is already in use.`);
+    dzRender();
+    if (probs.length) return msg("dz_verifymsg", "e", probs.map(esc).join("<br>"));
+    DZ.payload = dzPayload(); DZ.verified = true;
+    const fin = dzToFinish();
+    msg("dz_verifymsg", "o", `All crude is live at Henderson and ${esc(nt)} is unused. <b>${fmt(Number($("dz_out").value), 2)} g ${esc($("dz_item").value)}</b> from ${fmt(dzUsed(), 2)} g crude (${fmt(100 * Number($("dz_out").value) / dzUsed(), 1)}%).` +
+      (fin.length ? ` Will finish: ${esc(fin.map(x => x.label.slice(-5)).join(", "))}.` : " No crude will be finished."));
+    $("dz_payload").textContent = JSON.stringify(DZ.payload, null, 1) + (fin.length ? "\n\nPUT /packages/v2/finish\n" + JSON.stringify(fin.map(x => ({ Label: x.label, ActualDate: $("dz_date").value })), null, 1) : "");
+    $("dz_okfin").textContent = fin.length ? ` and finishing ${fin.length} used-up crude package(s)` : "";
+    $("dz_approve").style.display = "";
+  } catch (e) { msg("dz_verifymsg", "e", esc(e.message)); }
+};
+$("dz_ok").onchange = () => { $("dz_send").disabled = !($("dz_ok").checked && DZ.verified); };
+$("dz_send").onclick = async () => {
+  if (!DZ.verified || !$("dz_ok").checked) return;
+  $("dz_send").disabled = true;
+  const p = DZ.payload, fin = dzToFinish(), stamp = new Date().toISOString();
+  try {
+    msg("dz_sendmsg", "i", "Creating distillate package…");
+    const c = await hWrite("POST", "/packages/v2/", p, `Alex approved via Henderson lab tab ${stamp}: create ${p[0].Tag} ${p[0].Quantity} g ${p[0].Item} from ${p[0].Ingredients.map(x => x.Package.slice(-5) + " " + x.Quantity + " g").join(", ")}`);
+    if (c.status !== 200) { $("dz_send").disabled = false; return msg("dz_sendmsg", "e", `METRC refused the package (HTTP ${c.status}). Nothing was created.<br><code>${esc(c.body)}</code>`); }
+    let f = { status: 200, log: "—" };
+    if (fin.length) { msg("dz_sendmsg", "i", "Distillate created. Finishing used-up crude…");
+      f = await hWrite("PUT", "/packages/v2/finish", fin.map(x => ({ Label: x.label, ActualDate: p[0].ActualDate })), `Alex approved via Henderson lab tab ${stamp}: finish ${fin.map(x => x.label).join(", ")}`); }
+    const v = (await hLive([p[0].Tag]))[0];
+    try { await rq("kick", { license: HLIC }); } catch (e) {}
+    msg("dz_sendmsg", f.status === 200 ? "o" : "e", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · batch ${esc(p[0].ProductionBatchNumber || "—")}. Logged (#${esc(c.log)}).` +
+      (fin.length ? (f.status === 200 ? ` Finished ${fin.length} crude package(s) (#${esc(f.log)}).` : ` <span class="tag bad">Finishing crude failed (HTTP ${f.status}) — finish ${esc(fin.map(x => x.label.slice(-5)).join(", "))} in METRC.</span>`) : "") +
+      ` Section 2 is filled in for a test sample.`);
+    $("sz_src").value = p[0].Tag; $("sz_batch").value = p[0].Quantity; $("sz_note").value = p[0].Note || ""; szSet(["Potency (Inhaled Product)", "Residual Solvents", "Pesticides", "Elemental Impurities"]);
+    DZ.sel = []; dzRender(); dzInv(); dzLoad(); szLoad();
+  } catch (e) { msg("dz_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
+};
+
+/* --- 2. test sample --- */
+const SZ = { list: [], verified: false, src: null };
+const SZ_TESTS = ["Potency (Inhaled Product)", "Residual Solvents", "Pesticides", "Elemental Impurities", "Microbial Contaminant", "Mycotoxin", "Water Activity", "R&D Testing"];
+$("sz_tests").innerHTML = SZ_TESTS.map(n => `<label class="row" style="color:var(--ink);font-size:13px;margin:0;gap:4px"><input type="checkbox" class="szt" data-n="${esc(n)}" style="width:auto"> ${esc(n)}</label>`).join("");
+const szSel = () => [...document.querySelectorAll(".szt")].filter(x => x.checked).map(x => x.dataset.n);
+function szSet(list) { document.querySelectorAll(".szt").forEach(x => x.checked = list.includes(x.dataset.n)); szInv(); szCalc(); }
+$("sz_pFull").onclick = () => szSet(["Potency (Inhaled Product)", "Residual Solvents", "Pesticides", "Elemental Impurities"]);
+$("sz_pPot").onclick = () => szSet(["Potency (Inhaled Product)"]);
+$("sz_pNone").onclick = () => szSet([]);
+$("sz_date").value = todayISO();
+const szInv = () => { SZ.verified = false; $("sz_approve").style.display = "none"; $("sz_ok").checked = false; $("sz_send").disabled = true; };
+let szManual = false;
+function szCalc() {
+  const b = Number($("sz_batch").value), sel = szSel();
+  if (!(b > 0)) { $("sz_calc").textContent = "Enter the source batch size to get the MED minimum sample weight."; return; }
+  const [, inc, min] = CONC_TABLE.find(r => b <= r[0]);
+  if (!szManual) $("sz_qty").value = min.toFixed(2);
+  const cur = Number($("sz_qty").value), miss = MED_REQ.filter(n => !sel.includes(n));
+  $("sz_calc").innerHTML = `Batch ${fmt(b, 1)} g (${fmt(b / G, 2)} lb) → MED minimum <b>${inc} increments × 0.25 g = ${min.toFixed(2)} g</b> · sample <b>${fmt(cur, 2)} g</b>` +
+    (cur + 1e-9 < min ? ` <span class="tag bad">below MED minimum</span>` : "") +
+    (!sel.length ? ` <span class="tag bad">no tests picked</span>` : miss.length ? ` <span class="tag warn">not testing ${esc(miss.join(", "))} — only OK if covered by RTA or retested elsewhere</span>` : ` <span class="tag ok">full panel</span>`);
+}
+document.addEventListener("change", e => { if (e.target.classList.contains("szt")) { szInv(); szCalc(); } });
+$("sz_batch").addEventListener("input", () => { szManual = false; szInv(); szCalc(); });
+$("sz_qty").addEventListener("input", () => { szManual = true; szInv(); szCalc(); });
+["sz_src", "sz_newtag", "sz_date", "sz_loc", "sz_note"].forEach(id => $(id).addEventListener("input", szInv));
+$("sz_pv").onchange = szInv;
+async function szLoad() {
+  $("sz_pick").innerHTML = `<option value="">Loading…</option>`;
+  try { SZ.list = (await rq("h_lab_items", { kind: "sample_src", q: $("sz_q").value.trim() })) || []; } catch (e) { SZ.list = []; $("sz_pick").innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
+  $("sz_pick").innerHTML = `<option value="">— ${SZ.list.length} package(s)${$("sz_q").value.trim() ? " matching" : ""} —</option>` +
+    SZ.list.map((x, i) => `<option value="${i}">${esc(x.label.slice(-6))} · ${esc(x.item)} · ${fmt(x.qty, 2)} ${esc(x.uom)}${x.batch ? " · " + esc(x.batch) : ""} · ${esc(x.packaged || "")}${x.lab ? " [" + esc(x.lab) + "]" : ""}</option>`).join("");
+}
+let szT; $("sz_q").addEventListener("input", () => { clearTimeout(szT); szT = setTimeout(szLoad, 400); });
+$("sz_refresh").onclick = szLoad;
+$("sz_pick").onchange = () => { const x = SZ.list[$("sz_pick").value]; if (!x) return;
+  $("sz_src").value = x.label; $("sz_batch").value = x.qty; szManual = false; $("sz_note").value = x.note || "";
+  $("sz_pickinfo").textContent = `${x.item}${x.batch ? " · batch " + x.batch : ""}${x.from ? " · from " + x.from : ""}${x.note ? " · " + x.note : ""}`; szInv(); szCalc(); };
+function szPayload() {
+  const n = $("sz_note").value.trim(), q = Number($("sz_qty").value);
+  return [{ Tag: hTag($("sz_newtag").value), Location: $("sz_loc").value.trim() || "Inventory", Sublocation: null, Item: SZ.src.item,
+    Quantity: q, UnitOfMeasure: "Grams", PatientLicenseNumber: null, Note: n || null,
+    IsProductionBatch: false, ProductionBatchNumber: null, IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false,
+    IsProcessValidationTestingSample: $("sz_pv").checked, RequiredLabTestBatches: szSel(),
+    ActualDate: $("sz_date").value, Ingredients: [{ Package: SZ.src.label, Quantity: q, UnitOfMeasure: "Grams" }] }];
+}
+$("sz_verify").onclick = async () => {
+  szInv();
+  const st = $("sz_src").value.trim(), nt = hTag($("sz_newtag").value), q = Number($("sz_qty").value);
+  if (!st || !nt) return msg("sz_verifymsg", "e", "Enter the source tag and the sample tag.");
+  if (!(q > 0)) return msg("sz_verifymsg", "e", "Enter the sample amount.");
+  if (!szSel().length) return msg("sz_verifymsg", "e", "Pick at least one test.");
+  msg("sz_verifymsg", "i", "Checking live in METRC…");
+  try {
+    const [s, n] = await hLive([st, nt]); const probs = [];
+    if (s.status !== "200" || !s.label) probs.push(`${st} isn't at Henderson.`);
+    else { if (s.finished === "true") probs.push("Source package is finished."); if (s.uom !== "Grams") probs.push(`Source is in ${s.uom}; expected Grams.`); if (Number(s.qty) < q) probs.push(`Source only has ${s.qty} g.`); }
+    if (n.status === "200" && n.label) probs.push(`Sample tag ${nt} is already in use.`);
+    if (probs.length) return msg("sz_verifymsg", "e", probs.map(esc).join("<br>"));
+    SZ.src = s; SZ.verified = true;
+    if (!$("sz_batch").value) { $("sz_batch").value = s.qty; szCalc(); }
+    const p = szPayload();
+    msg("sz_verifymsg", "o", `Source ${esc(st)} (${esc(s.item)}) has ${fmt(s.qty, 2)} g; sample tag is unused. Sample <b>${fmt(q, 2)} g</b> · tests: ${esc(p[0].RequiredLabTestBatches.join(", "))}${p[0].IsProcessValidationTestingSample ? " · process validation" : ""}.`);
+    $("sz_payload").textContent = JSON.stringify(p, null, 1);
+    $("sz_approve").style.display = "";
+  } catch (e) { msg("sz_verifymsg", "e", esc(e.message)); }
+};
+$("sz_ok").onchange = () => { $("sz_send").disabled = !($("sz_ok").checked && SZ.verified); };
+$("sz_send").onclick = async () => {
+  if (!SZ.verified || !$("sz_ok").checked) return;
+  $("sz_send").disabled = true;
+  const p = szPayload(), stamp = new Date().toISOString();
+  try {
+    msg("sz_sendmsg", "i", "Creating test sample…");
+    const c = await hWrite("POST", "/packages/v2/testing", p, `Alex approved via Henderson lab tab ${stamp}: test sample ${p[0].Tag} from ${p[0].Ingredients[0].Package}`);
+    if (c.status !== 200) { $("sz_send").disabled = false; return msg("sz_sendmsg", "e", `METRC refused the test sample (HTTP ${c.status}).<br><code>${esc(c.body)}</code>`); }
+    const [v, src] = await hLive([p[0].Tag, p[0].Ingredients[0].Package]);
+    try { await rq("kick", { license: HLIC }); } catch (e) {}
+    msg("sz_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · testing sample: ${esc(v?.testing_sample)} · process validation: ${esc(v?.process_validation)}. Source now ${esc(src?.qty)} g. Logged (#${esc(c.log)}). It can go on a Kaycha manifest in section 3 once the mirror refreshes (↻).`);
+    $("sz_newtag").value = ""; $("sz_newtagfull").textContent = ""; szInv(); szLoad();
+  } catch (e) { msg("sz_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
+};
+let tabFLabLoaded = false;
+$("tabF").addEventListener("click", () => { if (tabFLabLoaded) return; tabFLabLoaded = true; dzRender(); dzLoad(); szLoad(); szCalc(); });
+
 /* ---------- Phone for questions (shared by every manifest tab) ---------- */
 const PH = { list: [], loaded: false };
 const phNorm = v => { let d = String(v || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "1") d = d.slice(1); return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : ""; };
 const phVal = p => phNorm($(p + "_phone").value) || null;
-const phInv = p => (p === "m" ? mInv : hInv)();
+const phInv = p => ({ m: mInv, h: hInv, q: qInv })[p]();
 function phSet(p, num) {
   const sel = $(p + "_phsel"), n = phNorm(num);
   if (n && PH.list.some(x => x.phone === n)) { sel.value = n; $(p + "_phone").value = n; }
@@ -1178,11 +1636,11 @@ function phFill(p) {
     `<option value="other">Other number (type it)</option><option value="">None</option>`;
   if (cur) phSet(p, cur); else if (PH.list.length) phSet(p, PH.list[0].phone); else phSet(p, "");
 }
-async function phLoad() { try { PH.list = (await rq("phones", {})) || []; } catch (e) { PH.list = []; } PH.loaded = true; ["m", "h"].forEach(phFill); }
-["m", "h"].forEach(p => {
+async function phLoad() { try { PH.list = (await rq("phones", {})) || []; } catch (e) { PH.list = []; } PH.loaded = true; ["m", "h", "q"].forEach(phFill); }
+["m", "h", "q"].forEach(p => {
   $(p + "_phsel").onchange = () => { const v = $(p + "_phsel").value; if (v === "other") { $(p + "_phone").value = ""; $(p + "_phone").focus(); } else $(p + "_phone").value = v; phInv(p); };
   $(p + "_phone").addEventListener("input", () => { const n = phNorm($(p + "_phone").value); $(p + "_phsel").value = n && PH.list.some(x => x.phone === n) ? n : ($(p + "_phone").value.trim() ? "other" : ""); phInv(p); });
-  $(p === "m" ? "tabD" : "tabE").addEventListener("click", () => { if (!PH.loaded) phLoad(); });
+  $({ m: "tabD", h: "tabE", q: "tabF" }[p]).addEventListener("click", () => { if (!PH.loaded) phLoad(); });
 });
 </script>
 </body></html>
