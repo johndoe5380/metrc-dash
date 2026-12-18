@@ -342,6 +342,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
   <div><label>Kind</label><select id="q_kind" disabled><option value="samples">Test samples</option></select></div>
   <div class="w2" style="align-self:end"><label class="row" style="color:var(--ink);font-size:13px;margin:0"><input type="checkbox" id="q_old" style="width:auto"> Include batches older than 1 month</label></div>
   <div class="w4"><label>Add a package <button class="sec" id="q_refresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label>
+   <div class="row" style="flex-wrap:nowrap;margin-bottom:6px"><input id="q_find" placeholder="Search or add by tag (e.g. 46991), item or batch" style="flex:1"><button class="sec" id="q_findbtn" type="button">Find tag in METRC</button></div>
    <div class="row" style="flex-wrap:nowrap"><select id="q_pick" style="flex:1"><option value="">Loading…</option></select><button class="sec" id="q_add" type="button">Add</button><button class="sec" id="q_addall" type="button">Add all</button></div>
    <div class="note" id="q_pickinfo"></div></div>
  </div>
@@ -1292,10 +1293,35 @@ async function qLoad() {
   try { Q.list = (await rq("manifest_items", { kind: $("q_kind").value, license: $("q_lic").value, all: $("q_old").checked })) || []; }
   catch (e) { Q.list = []; $("q_pick").innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
   const what = $("q_kind").value === "samples" ? "test sample" : "decarbed crude";
-  $("q_pick").innerHTML = `<option value="">— ${Q.list.length} ${what} package(s) at ${esc($("q_lic").value)}${$("q_old").checked ? "" : " from the last month"} —</option>` +
-    Q.list.map((x, i) => `<option value="${i}" title="${esc((x.harvests || "") + (x.note ? " | " + x.note : ""))}">${esc(qText(x))}</option>`).join("");
-  $("q_pickinfo").textContent = "";
+  qFilter(); $("q_pickinfo").textContent = "";
 }
+function qFilter() {
+  const f = $("q_find").value.trim().toLowerCase(), what = $("q_kind").value === "samples" ? "test sample" : "decarbed crude";
+  const hit = Q.list.map((x, i) => [x, i]).filter(([x]) => !f || [x.label, x.item, x.batch, x.parent, x.note].some(v => v && String(v).toLowerCase().includes(f)));
+  $("q_pick").innerHTML = `<option value="">— ${f ? hit.length + " of " + Q.list.length + " match" : Q.list.length + " " + what + " package(s)"} at ${esc($("q_lic").value)}${$("q_old").checked ? "" : " from the last month"} —</option>` +
+    hit.map(([x, i]) => `<option value="${i}" title="${esc((x.harvests || "") + (x.note ? " | " + x.note : ""))}">${esc(qText(x))}</option>`).join("");
+  if (f && hit.length === 1) { $("q_pick").value = hit[0][1]; $("q_pick").onchange(); }
+}
+$("q_find").addEventListener("input", qFilter);
+$("q_find").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("q_findbtn").onclick(); } });
+$("q_findbtn").onclick = async () => {
+  const d = $("q_find").value.replace(/\D/g, "");
+  if (d.length < 4) return msg("q_checkmsg", "e", "Type at least the last 4 digits of the tag.");
+  const local = Q.list.find(x => x.label.endsWith(d));
+  if (local) { if (!Q.sel.some(y => y.label === local.label)) Q.sel.push(local); qRender(); qInv(); return msg("q_checkmsg", "o", `Added ${esc(local.label)}.`); }
+  // short entries (e.g. 46991) are tried as 146991 first (current Henderson tag range), then zero-padded
+  const cands = d.length >= 6 ? [hTag(d)] : [H_PREFIX + "1" + d.padStart(5, "0"), hTag(d)];
+  msg("q_checkmsg", "i", `Not in the list yet (the mirror may not have synced). Looking up ${esc(cands.join(" / "))} live in METRC…`);
+  try {
+    const rs = await hLive(cands), r = rs.find(x => x.status === "200" && x.label) || rs[0];
+    if (r.status !== "200" || !r.label) return msg("q_checkmsg", "e", `${esc(cands.join(" / "))} isn't an active package at Henderson.`);
+    if (r.finished === "true") return msg("q_checkmsg", "e", `${esc(full)} is finished.`);
+    const x = { label: r.label, item: r.item, qty: Number(r.qty), uom: r.uom === "Grams" ? "g" : r.uom === "Each" ? "ea" : r.uom, packaged: r.packaged, lab: r.lab, note: r.note || null, sample: r.testing_sample === "true" };
+    if (!Q.sel.some(y => y.label === x.label)) Q.sel.push(x);
+    qRender(); qInv();
+    msg("q_checkmsg", x.sample ? "o" : "i", `Added ${esc(x.label)} (${esc(x.item)}, ${fmt(x.qty, 2)} ${esc(x.uom)}) from a live METRC lookup.${x.sample ? "" : " Note: METRC doesn't flag it as a testing sample."}`);
+  } catch (e) { msg("q_checkmsg", "e", esc(e.message)); }
+};
 function qRender() {
   if (!Q.sel.length) { $("q_items").innerHTML = `<p class="note">No packages added yet.</p>`; qName(); return; }
   const tot = {}; Q.sel.forEach(x => tot[x.uom] = (tot[x.uom] || 0) + Number(x.qty));
