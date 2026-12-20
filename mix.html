@@ -382,11 +382,11 @@ function rtaInfo(b, test, planCover) {
   if (!p) return { state: "none", text: "No Process Validation product for this SKU — test" };
   const s = D.pts.find(x => x.product_id === p.id && x.test_type === test.rta);
   const fol = test.follows ? ` (follows ${test.follows})` : "";
-  if (!s) return { state: "none", text: "No RTA record — test" + fol };
+  if (!s) return { state: "none", text: "No RTA record — every batch needs this test" + fol };
   if (!s.applicable) return { state: "na", text: "Not applicable" + fol };
-  if (!s.rta_achieved_on) return { state: "none", text: "RTA not achieved — test" + fol };
+  if (!s.rta_achieved_on) return { state: "none", text: "No RTA — every batch needs this test" + fol };
   const exp = addDays(s.rta_achieved_on, 365);
-  if (exp < sd) return { state: "due", text: `RTA expired ${exp} — test` + fol };
+  if (exp < sd) return { state: "none", text: `RTA expired ${exp} — every batch needs this test` + fol };
   const cov = planCover[p.id + "|" + test.rta];
   if (cov) return { state: "ok", text: `Full panel on ${cov} in this plan covers it` + fol };
   const last = D.tr.find(r => r.product_id === p.id && r.test_type === test.rta)?.sample_date;
@@ -404,7 +404,7 @@ function sampleTests() {
     for (const tst of TESTS) {
       const i = rtaInfo(b, tst, cover); info[tst.k] = i;
       if (tst.lock) sel[tst.k] = true;
-      else if (!(tst.k in sel)) sel[tst.k] = false;
+      else if (!(tst.k in sel)) sel[tst.k] = i.state === "due" || i.state === "none";   // no RTA, expired, or full panel due
     }
     const p = rtaProduct(b.form);
     if (p) for (const tst of TESTS) if (tst.rta && sel[tst.k]) cover[p.id + "|" + tst.rta] = cover[p.id + "|" + tst.rta] || (P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], P.mkt) : batchLabel(b) + " sample");
