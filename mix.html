@@ -428,11 +428,29 @@ function sampleTests() {
   }
   return out;
 }
+let SHOW_ARCH = false;
 async function listPlans() {
-  let rows = []; try { rows = await api("plans"); } catch (e) { $("plans").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  let rows = []; try { rows = await api("plans", { archived: SHOW_ARCH }); } catch (e) { $("plans").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   $("plans").innerHTML = rows.length ? `<table><tr><th>Plan</th><th>Line</th><th>Status</th><th>By</th><th>Updated</th><th class="n">Tags</th><th></th></tr>` +
     rows.map(r => `<tr><td>${esc(r.title || "(untitled)")}</td><td>${esc(LINES[r.line]?.name || r.line)}</td><td><span class="tag info">${esc(r.status)}</span></td><td>${esc(r.created_by || "")}</td><td>${new Date(r.updated_at).toLocaleString()}</td><td class="n">${r.ntags}</td>
-      <td><button class="sec mini" data-open="${r.id}">Open</button> ${r.has_log ? `<button class="mini" data-openlog="${r.id}">Batch log</button>` : ""}</td></tr>`).join("") + `</table>` : `<span class="muted">No saved plans yet — click New plan.</span>`;
+      <td><button class="sec mini" data-open="${r.id}">Open</button> ${r.has_log ? `<button class="mini" data-openlog="${r.id}">Batch log</button>` : ""}
+        ${r.status === "archived" ? `<button class="sec mini" data-restore="${r.id}">Restore</button>` : `<button class="sec mini" data-archive="${r.id}" ${r.writes ? `disabled title="Sent real changes (${esc(r.writes)}), so it stays open."` : ""}>Archive</button>`}
+        <button class="sec mini" data-del="${r.id}" ${r.writes ? `disabled title="Sent real changes (${esc(r.writes)}), so it stays open."` : ""}>Delete</button></td></tr>`).join("") + `</table>` : `<span class="muted">${SHOW_ARCH ? "No saved plans." : "No saved plans yet — click New plan."}</span>`;
+  $("plans").insertAdjacentHTML("beforeend", `<label class="row muted" style="margin-top:6px;font-size:12px"><input type="checkbox" id="sharch" ${SHOW_ARCH ? "checked" : ""}> Show archived plans</label>`);
+  $("sharch").onchange = () => { SHOW_ARCH = $("sharch").checked; listPlans(); };
+  const title = id => rows.find(r => r.id === id)?.title || "this plan";
+  const closeIfOpen = id => {
+    try { const d = JSON.parse(localStorage.getItem(draftKey()) || "null"); if (d?.plan?.id === id) localStorage.removeItem(draftKey()); } catch (e) {}
+    if (P && P.id === id) { location.reload(); return true; } return false; };
+  document.querySelectorAll("[data-archive]").forEach(b => b.onclick = async () => { const id = +b.dataset.archive;
+    if (!confirm(`Archive "${title(id)}"?\n\nIt leaves the list and its METRC tags are freed for other plans. You can restore it with "Show archived plans".`)) return;
+    try { await api("plan_status", { id, status: "archived" }); } catch (e) { alert(e.message); return; }
+    if (!closeIfOpen(id)) listPlans(); });
+  document.querySelectorAll("[data-restore]").forEach(b => b.onclick = async () => { await api("plan_status", { id: +b.dataset.restore, status: "planned" }); listPlans(); });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { const id = +b.dataset.del;
+    if (!confirm(`Delete "${title(id)}" for good?\n\nThis can't be undone. Its tags, oil picks, samples and batch log are removed.`)) return;
+    try { await api("plan_delete", { id }); } catch (e) { alert(e.message); return; }
+    if (!closeIfOpen(id)) listPlans(); });
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => { const r = await api("plan_get", { id: +b.dataset.open }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status }); resumePlan(p); });
   document.querySelectorAll("[data-openlog]").forEach(b => b.onclick = async () => {
     const r = await api("plan_get", { id: +b.dataset.openlog }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status });
@@ -819,6 +837,7 @@ async function savePlan(status) {
   const plan = { ...P }; delete plan.id; delete plan.oil; delete plan.status;
   plan.oilRows = P.oil.filter(o => P.oilSel[o.label]);
   const r = await api("plan_save", { id: P.id, created_by: D.user?.email, title: P.title, line: P.line, status: status || P.status, plan, tags });
+  if (P.id && !r.id) { P = null; $("savemsg").textContent = "This plan was deleted, so it wasn't saved."; return; }
   P.id = r.id; $("savemsg").textContent = `Saved plan #${P.id} · ${new Date().toLocaleTimeString()} · its tags are held for this plan.`;
   listPlans();
 }
