@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Consolidate Bags → METRC · METRC Command</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html><head><meta charset="utf-8"><title>METRC Batching Tool · METRC Command</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{color-scheme:light;--ink:#1B1A2E;--q:#6B6980;--line:#E3E2EC;--dark:#14131F;--cyan:#0B8EC0;--pink:#E0457B;--green:#2E9E5B;--amber:#C98A00}
 *{box-sizing:border-box}body{font:14px/1.45 -apple-system,Segoe UI,Arial,sans-serif;color:var(--ink);background:#F7F7FA;margin:0}
@@ -32,7 +32,7 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 @media (max-width:720px){.ddpanel{flex-direction:column;max-height:420px}.ddlist{border-right:none;border-bottom:1px solid var(--line)}}
 </style></head>
 <body>
-<header><a href="./" style="float:right;color:#4EFEFF;font-size:12px;text-decoration:none">← METRC Command</a><b>CONSOLIDATE BAGS → METRC</b><span>Build one consolidated package from biomass bags and finish the bags · FD Production</span></header>
+<header><a href="./" style="float:right;color:#4EFEFF;font-size:12px;text-decoration:none">← METRC Command</a><b>METRC BATCHING TOOL</b><span>Consolidate bags · decarbed crude &amp; distillate batches · test samples · manifests</span></header>
 <nav class="tabs"><button id="tabA" class="on">Bags without tags (match by weight)</button><button id="tabB">Tagged bags (manifest / source / range / list)</button><button id="tabC">Decarbed crude &amp; test sample</button><button id="tabD">Manifest from Bailey (crude / samples)</button><button id="tabE">Biomass Henderson → Bailey</button><button id="tabF">Henderson lab (distillate / samples)</button></nav>
 <main id="paneA">
 
@@ -538,11 +538,11 @@ $("send").onclick = async () => {
   const p = payload(); const stamp = new Date().toISOString();
   try {
     msg("sendmsg", "i", "Creating package…");
-    const c = await write("POST", "/packages/v2/", p, `Alex approved via Consolidate Bags artifact ${stamp}: create ${p[0].Tag}`);
+    const c = await write("POST", "/packages/v2/", p, `Alex approved via METRC Batching Tool artifact ${stamp}: create ${p[0].Tag}`);
     if (c.status !== 200) return msg("sendmsg", "e", `METRC refused the package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
     msg("sendmsg", "i", "Package created. Finishing bags…");
     const fin = p[0].Ingredients.map(x => ({ Label: x.Package, ActualDate: p[0].ActualDate }));
-    const f = await write("PUT", "/packages/v2/finish", fin, `Alex approved via Consolidate Bags artifact ${stamp}: finish ${fin.length} sources of ${p[0].Tag}`);
+    const f = await write("PUT", "/packages/v2/finish", fin, `Alex approved via METRC Batching Tool artifact ${stamp}: finish ${fin.length} sources of ${p[0].Tag}`);
     if (f.status !== 200) return msg("sendmsg", "e", `Package ${esc(p[0].Tag)} was created, but finishing the bags failed (HTTP ${f.status}). Finish them in METRC.<br><code>${esc(f.body)}</code>`);
     msg("sendmsg", "i", "Done. Confirming live…");
     const ids = (await rq("verify_start", { labels: [p[0].Tag], license: $("lic").value }));
@@ -693,10 +693,10 @@ $("b_send").onclick = async () => {
   const full = B.bags.filter(x => x.use && x.take >= Number(x.qty)).map(x => ({ Label: x.label, ActualDate: p[0].ActualDate }));
   try {
     msg("b_sendmsg", "i", "Creating package…");
-    const c = await bWrite("POST", "/packages/v2/", p, `Alex approved via Consolidate Bags (tagged) ${stamp}: create ${p[0].Tag}`);
+    const c = await bWrite("POST", "/packages/v2/", p, `Alex approved via METRC Batching Tool (tagged) ${stamp}: create ${p[0].Tag}`);
     if (c.status !== 200) return msg("b_sendmsg", "e", `METRC refused the package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
     let f = { status: 200, log: "—" };
-    if (full.length) { msg("b_sendmsg", "i", "Package created. Finishing bags…"); f = await bWrite("PUT", "/packages/v2/finish", full, `Alex approved via Consolidate Bags (tagged) ${stamp}: finish ${full.length} sources of ${p[0].Tag}`); }
+    if (full.length) { msg("b_sendmsg", "i", "Package created. Finishing bags…"); f = await bWrite("PUT", "/packages/v2/finish", full, `Alex approved via METRC Batching Tool (tagged) ${stamp}: finish ${full.length} sources of ${p[0].Tag}`); }
     if (f.status !== 200) return msg("b_sendmsg", "e", `Package ${esc(p[0].Tag)} was created, but finishing failed (HTTP ${f.status}). Finish them in METRC.<br><code>${esc(f.body)}</code>`);
     const ids = (await rq("verify_start", { labels: [p[0].Tag], license: B.lic }));
     let v; for (let k = 0; k < 10; k++) { await sleep(1500); v = (await rq("verify_result", { ids: [ids[0].id] }))[0]; if (v.state === "done") break; }
@@ -775,10 +775,10 @@ $("c_send").onclick = async () => {
   const p = cPayload(); const stamp = new Date().toISOString();
   try {
     msg("c_sendmsg", "i", "Creating decarbed crude…");
-    const c = await cWrite("POST", "/packages/v2/", p, `Alex approved via Consolidate Bags (crude) ${stamp}: create ${p[0].Tag} from ${C.src.label}`);
+    const c = await cWrite("POST", "/packages/v2/", p, `Alex approved via METRC Batching Tool (crude) ${stamp}: create ${p[0].Tag} from ${C.src.label}`);
     if (c.status !== 200) return msg("c_sendmsg", "e", `METRC refused the crude package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
     let f = { status: 200, log: "—" };
-    { msg("c_sendmsg", "i", "Crude created. Finishing consolidated package…"); f = await cWrite("PUT", "/packages/v2/finish", [{ Label: C.src.label, ActualDate: p[0].ActualDate }], `Alex approved via Consolidate Bags (crude) ${stamp}: finish ${C.src.label}`); }
+    { msg("c_sendmsg", "i", "Crude created. Finishing consolidated package…"); f = await cWrite("PUT", "/packages/v2/finish", [{ Label: C.src.label, ActualDate: p[0].ActualDate }], `Alex approved via METRC Batching Tool (crude) ${stamp}: finish ${C.src.label}`); }
     if (f.status !== 200) return msg("c_sendmsg", "e", `Crude ${esc(p[0].Tag)} was created, but finishing ${esc(C.src.label)} failed (HTTP ${f.status}). Finish it in METRC.<br><code>${esc(f.body)}</code>`);
     const v = (await live([p[0].Tag]))[0];
     try { await rq("kick", { license: C.lic }); } catch (e) {}
@@ -956,7 +956,7 @@ $("t_send").onclick = async () => {
   const p = tPayload(); const stamp = new Date().toISOString();
   try {
     msg("t_sendmsg", "i", "Creating test sample…");
-    const c = await cWrite("POST", "/packages/v2/testing", p, `Alex approved via Consolidate Bags (test sample) ${stamp}: create ${p[0].Tag} from ${T.src.label}`);
+    const c = await cWrite("POST", "/packages/v2/testing", p, `Alex approved via METRC Batching Tool (test sample) ${stamp}: create ${p[0].Tag} from ${T.src.label}`);
     if (c.status !== 200) return msg("t_sendmsg", "e", `METRC refused the test sample (HTTP ${c.status}).<br><code>${esc(c.body)}</code>`);
     let trk = "";
     const ps = pvSql(p[0].Tag);
