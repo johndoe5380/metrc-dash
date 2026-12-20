@@ -263,6 +263,7 @@ function htmlTableToText(html) {
 /* Split a batch into equal jars <= JAR_MAX. */
 function splitJars(g) { if (g <= 0) return []; const n = Math.ceil(g / JAR_MAX - 1e-9); const each = Math.floor(g / n); const a = Array(n).fill(each); a[n - 1] = r1(g - each * (n - 1)); return a; }
 
+const DIRECT_MAX = 3300;
 /* Pack a flavor's jars (in order) into buckets <= BUCKET_MAX. jars: [{g,...}] -> [[jar,...],...] */
 function packBuckets(jars) {
   const b = []; let cur = [], tot = 0;
@@ -681,8 +682,14 @@ function plan4() {
   for (const fl of flavors) {
     const jars = [];
     for (const b of bs.filter(x => x.flavor === fl)) { const js = splitJars(b.g); js.forEach((g, i) => jars.push({ batch: b.key, g, i: i + 1, n: js.length })); }
-    for (const grp of packBuckets(jars)) { const tot = grp.reduce((s, j) => s + j.g, 0); buckets.push({ no: ++bn, flavor: fl, jars: grp, total: tot, base: tot * (1 - terp), terp: tot * terp }); }
+    for (const grp of packBuckets(jars)) {
+      const tot = grp.reduce((s, j) => s + j.g, 0);
+      // 2 jars or less (≤ 3,300 g): skip the bucket and mix straight in each jar
+      if (tot <= DIRECT_MAX) for (const j of grp) buckets.push({ direct: true, flavor: fl, jars: [j], total: j.g, base: j.g * (1 - terp), terp: j.g * terp });
+      else buckets.push({ no: ++bn, flavor: fl, jars: grp, total: tot, base: tot * (1 - terp), terp: tot * terp });
+    }
   }
+  buckets.forEach(b => b.tag = b.direct ? "In jar" : "B" + b.no);
   // assign packages to buckets in order (same blend in every bucket for Juice Box)
   const rem = Object.fromEntries(Object.entries(c.used).map(([l, g]) => [l, g]));
   for (const b of buckets) {
@@ -705,7 +712,7 @@ function drawBatches() {
   const { bs, buckets, c } = plan4(), flags = [], L = LINES[P.line];
   for (const b of bs) if (!P.pbs[b.key]) P.pbs[b.key] = pbFor(pbPrefixFromHistory(D.hist, b.form, b.name, P.line), P.date, L.expYears);
   const jarCount = buckets.reduce((s, b) => s + b.jars.length, 0);
-  $("kpis").innerHTML = [[fmt(bs.reduce((s, b) => s + b.units, 0)), "units"], [bs.length, "METRC batches"], [buckets.length, "2.5 gal buckets"], [jarCount, "jars"], [fmt(c.total), "g finished oil"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "est. Total THC"]]
+  $("kpis").innerHTML = [[fmt(bs.reduce((s, b) => s + b.units, 0)), "units"], [bs.length, "METRC batches"], [buckets.filter(b => !b.direct).length, "2.5 gal buckets"], [jarCount, "jars"], [fmt(c.total), "g finished oil"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "est. Total THC"]]
     .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
   const pbCount = {}; bs.forEach(b => pbCount[P.pbs[b.key]] = (pbCount[P.pbs[b.key]] || 0) + 1);
   for (const b of bs) if (P.samples[b.key] == null || P.samples[b.key] === "") P.samples[b.key] = sampleDefault(b);
@@ -732,8 +739,8 @@ function drawBatches() {
         <td><input class="sm" style="width:210px" data-tag="${esc(sk)}" value="${esc(P.tags[sk] || "")}" placeholder="sample tag ${P.mkt}·last 5"></td><td>${stsHtml}</td>
         <td class="n"><input class="xs" data-smp="${esc(b.key)}" value="${P.samples[b.key] ?? ""}"></td><td></td></tr>`;
     }).join("");
-  $("buckets").innerHTML = `<tr><th>Bucket</th><th>Flavor</th><th class="n">Oil g</th><th class="n">Terps g</th><th class="n">Total g</th><th>Oil from</th><th>Pours into jars</th></tr>` +
-    buckets.map(b => `<tr><td><b>B${b.no}</b></td><td>${esc(b.flavor)}</td><td class="n">${fmt(b.base)}</td><td class="n">${fmt(b.terp)}</td><td class="n">${fmt(b.total)}</td>
+  $("buckets").innerHTML = `<tr><th>Mix in</th><th>Flavor</th><th class="n">Oil g</th><th class="n">Terps g</th><th class="n">Total g</th><th>Oil from</th><th>Pours into jars</th></tr>` +
+    buckets.map(b => `<tr><td><b>${b.tag}</b></td><td>${esc(b.flavor)}</td><td class="n">${fmt(b.base)}</td><td class="n">${fmt(b.terp)}</td><td class="n">${fmt(b.total)}</td>
       <td>${b.pull.map(p => `${shortTag(p.label, P.mkt)} ${fmt(p.g)} g`).join("<br>")}</td>
       <td>${b.jars.map(j => { const bt = bs.find(x => x.key === j.batch); return `${esc(bt.name)} ${esc(bt.short)} ${batchLabel(bt)} ${j.i} of ${j.n} — ${fmt(j.g)} g`; }).join("<br>")}</td></tr>`).join("");
   if (bs.some(b => !P.tags[b.key] || !P.tags["s:" + b.key])) flags.unshift(["w", "Enter a METRC tag for every batch and its sample, then Check tags."]);
@@ -894,7 +901,7 @@ function batchInputs(bs, buckets) {
   for (const bk of buckets) for (const j of bk.jars) {
     const f = j.g / bk.total, o = out[j.batch];
     for (const p of bk.pull) o.oil[p.label] = (o.oil[p.label] || 0) + p.g * f;
-    o.terp += bk.terp * f; o.jars.push({ ...j, bucket: bk.no });
+    o.terp += bk.terp * f; o.jars.push({ ...j, bucket: bk.tag });
   }
   return out;
 }
@@ -905,7 +912,7 @@ function buildSheet(final) {
   const { bs, buckets, c } = plan4(), L = LINES[P.line], byId = Object.fromEntries(D.terps.map(t => [t.id, t]));
   const mk = P.mkt === "R" ? "REC" : "MED", vireo = L.owner === "vireo", vp = vireo ? "Vireo " : "";
   const BI = batchInputs(bs, buckets), ST = sampleTests();
-  const jars = []; buckets.forEach(b => b.jars.forEach(j => { const bt = bs.find(x => x.key === j.batch); jars.push({ ...j, bt, bucket: b.no, lbl: `${esc(skuTitle(bt))} · ${esc(bt.short)} · ${batchLabel(bt)} · ${j.i} of ${j.n} · ${g0(j.g)}` }); }));
+  const jars = []; buckets.forEach(b => b.jars.forEach(j => { const bt = bs.find(x => x.key === j.batch); jars.push({ ...j, bt, bucket: b.tag, lbl: `${esc(skuTitle(bt))} · ${esc(bt.short)} · ${batchLabel(bt)} · ${j.i} of ${j.n} · ${g0(j.g)}` }); }));
   const pullTot = {}; buckets.forEach(b => b.pull.forEach(p => pullTot[p.label] = (pullTot[p.label] || 0) + p.g));
   const terpRows = {}; buckets.forEach(b => { const t = byId[P.terpPick[b.flavor]]; const k = t ? t.name : b.flavor; terpRows[k] = (terpRows[k] || 0) + b.terp; });
   const srcTxt = l => { if (!vireo) return "N1 bulk"; const s = P.oilSrc[l] || { kind: "prepay" }; return s.kind === "third" ? `3rd party: ${esc(s.name || "?")}` : "Vireo 300kg prepay (N1 oil)"; };
@@ -918,7 +925,7 @@ function buildSheet(final) {
   /* ---------- CREATOR: summary ---------- */
   const A = { grp: "CR", rh: `Creator summary · ${esc(P.title)}`, band: { t: "Creator summary", s: `${vp}${esc(L.name === "Vireo" ? "" : L.name)} ${mk} mix · METRC tag guide`.replace(/\s+/g, " "), p: prep }, blocks: [
     ...draft,
-    B(KP([[fmt(units), "Units"], [bs.length, "Batches / METRC tags"], [`${buckets.length} · ${jars.length}`, "Buckets · jars"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "Est. Total THC"]])),
+    B(KP([[fmt(units), "Units"], [bs.length, "Batches / METRC tags"], [`${buckets.filter(b => !b.direct).length} · ${jars.length}`, "Buckets · jars"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "Est. Total THC"]])),
     T(H2("1 · Write on each METRC tag") + `<p class="sm">Each batch is one METRC package. Write the text below on its tag, then stick the tag in the box on that batch's tracking sheet.</p>`,
       ["METRC tag", "Short", "Write on the tag", "Units", "Jars", "Sheet"],
       bs.flatMap((b, i) => [`<tr class="tall"><td class="mono">${esc(P.tags[b.key] || "not set")}</td><td><b>${batchLabel(b)}</b></td><td><b>${esc(skuTitle(b))}</b> · ${esc(b.short)} · ${mk}<br>PB ${esc(P.pbs[b.key])} · ${fmt(b.units)} units · ${BI[b.key].jars.length} jar${BI[b.key].jars.length > 1 ? "s" : ""}</td><td class="n">${fmt(b.units)}</td><td class="n">${BI[b.key].jars.length}</td><td>${i + 1} of ${bs.length}</td></tr>`,
@@ -926,7 +933,7 @@ function buildSheet(final) {
       { right: [3, 4] }),
     B(H2("2 · Your steps") + `<ol>
       <li>Print this creator PDF (summary + ${bs.length} batch tracking sheets) and the mixer PDF.</li>
-      <li>Write each METRC tag as above and stick it on its batch sheet. Print the ${jars.length} jar labels and ${buckets.length} bucket labels from the mixer PDF.</li>
+      <li>Write each METRC tag as above and stick it on its batch sheet. Print the ${jars.length} jar labels${buckets.some(b => !b.direct) ? ` and ${buckets.filter(b => !b.direct).length} bucket labels` : ""} from the mixer PDF.</li>
       <li>Hand the mixer the mixer PDF, the batch sheets, the labels, and the oil and terps below.</li>
       <li>After mixing, collect the sheets and check the actual weights for each bucket and jar.</li>
       <li>Enter the actuals in the batch log, verify each batch, then publish to the N1 app and push to METRC under your login. <i>(Batch log comes in the next version.)</i></li>
@@ -962,7 +969,7 @@ function buildSheet(final) {
         <tr class="tall"><td>Terpenes (${P.terp}%)</td><td>${esc(t ? t.name : "?")}</td><td>N1 app input</td><td class="n">${g0(x.terp)}</td><td class="w"></td></tr>
         <tr class="tot tall"><td colspan="3">Total oil in this batch</td><td class="n">${g0(oilG + x.terp)}</td><td class="w"></td></tr></tbody></table>
       ${H2("Jars")}<table>${thead(["Jar", "Label", "Bucket", "Target", "Actual", "Done"], [3])}<tbody>
-        ${x.jars.map(j => `<tr class="tall"><td>${j.i} of ${j.n}</td><td>${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)} · ${j.i} of ${j.n} · ${g0(j.g)}</td><td>B${j.bucket}</td><td class="n">${g0(j.g)}</td><td class="w"></td><td>${BX}</td></tr>`).join("")}
+        ${x.jars.map(j => `<tr class="tall"><td>${j.i} of ${j.n}</td><td>${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)} · ${j.i} of ${j.n} · ${g0(j.g)}</td><td>${j.bucket}</td><td class="n">${g0(j.g)}</td><td class="w"></td><td>${BX}</td></tr>`).join("")}
         <tr class="tot tall"><td colspan="3">Total</td><td class="n">${g0(b.g)}</td><td class="w"></td><td></td></tr></tbody></table>
       ${H2("Sample and entry")}<table>${thead(["Step", "Detail", "Initials / date"], [])}<tbody>
         <tr class="tall"><td>Test sample</td><td><b>${sampleLabel(b)}</b> <span class="mono">${esc(P.tags["s:" + b.key] || "")}</span> · ${P.samples[b.key] ?? "__"} units · ${esc(ST[b.key].labels.join(", "))}</td><td class="w"></td></tr>
@@ -973,9 +980,17 @@ function buildSheet(final) {
   }) };
 
   /* ---------- MIXER ---------- */
+  const BK = buckets.filter(b => !b.direct), DJ = buckets.filter(b => b.direct);
   const labRows = (cells, cls) => { const r = []; for (let i = 0; i < cells.length; i += 3) r.push(`<tr>${[0, 1, 2].map(k => cells[i + k] != null ? `<td class="${cls}">${cells[i + k]}</td>` : `<td style="border:0"></td>`).join("")}</tr>`); return r; };
+  const jarBlock = (b, withHead) => { const t = byId[P.terpPick[b.flavor]], j = b.jars[0], bt = bs.find(x => x.key === j.batch);
+    return B(`${withHead ? H2((BK.length ? "5" : "4") + " · Mix straight in the jar (2 jars or less, no bucket)") : ""}<div class="bucket"><div class="bh">Jar · ${esc(skuTitle(bt))} · ${esc(bt.short)} · ${batchLabel(bt)} · ${j.i} of ${j.n}<span>total ${g0(b.total)}</span></div>
+      <table>${thead(["Add to the labeled jar", "Target", "Actual", "Initials"], [1])}<tbody>
+        ${b.pull.map(p => `<tr class="tall"><td>Oil ${shortTag(p.label, P.mkt)} · ${esc(c.rows[p.label].item)}</td><td class="n">${g0(p.g)}</td><td class="w"></td><td class="w"></td></tr>`).join("")}
+        <tr class="tall"><td>Terps · ${esc(t ? t.name : "?")}</td><td class="n">${g0(b.terp)}</td><td class="w"></td><td class="w"></td></tr>
+        <tr class="tot tall"><td>Jar total</td><td class="n">${g0(b.total)}</td><td class="w"></td><td></td></tr></tbody></table>
+      <p class="sm" style="margin:4px 0">If the oil actually added is off, terps = actual oil × ${(P.terp / (100 - P.terp)).toFixed(4)}. Stir in the jar until fully uniform. ${BX} Mixed</p></div>`); };
   const bucketBlock = (b, withHead) => { const t = byId[P.terpPick[b.flavor]];
-    return B(`${withHead ? H2("4 · Mix one bucket at a time") : ""}<div class="bucket"><div class="bh">Bucket B${b.no} · ${vp}${esc(b.flavor)} · ${mk}<span>total ${g0(b.total)}</span></div>
+    return B(`${withHead ? H2("4 · Mix one bucket at a time") : ""}<div class="bucket"><div class="bh">Bucket ${b.tag} · ${vp}${esc(b.flavor)} · ${mk}<span>total ${g0(b.total)}</span></div>
       <table>${thead(["Add", "Target", "Actual", "Initials"], [1])}<tbody>
         ${b.pull.map(p => `<tr class="tall"><td>Oil ${shortTag(p.label, P.mkt)} · ${esc(c.rows[p.label].item)}</td><td class="n">${g0(p.g)}</td><td class="w"></td><td class="w"></td></tr>`).join("")}
         <tr class="tall"><td>Terps · ${esc(t ? t.name : "?")}</td><td class="n">${g0(b.terp)}</td><td class="w"></td><td class="w"></td></tr>
@@ -984,22 +999,22 @@ function buildSheet(final) {
       <table>${thead(["Pour into jar", "Target", "Actual", "Done"], [1])}<tbody>
         ${b.jars.map(j => { const bt = bs.find(x => x.key === j.batch); return `<tr class="tall"><td>${esc(skuTitle(bt))} · ${esc(bt.short)} · <b>${batchLabel(bt)}</b> · ${j.i} of ${j.n}</td><td class="n">${g0(j.g)}</td><td class="w"></td><td>${BX}</td></tr>`; }).join("")}
         <tr class="tall"><td>Residue left in bucket</td><td></td><td class="w"></td><td></td></tr></tbody></table></div>`); };
-  const M = { grp: "MX", rh: `Mixing checklist · ${esc(P.title)}`, band: { t: "Mixing checklist", s: `${vp}${L.name === "Vireo" ? "" : esc(L.name) + " "}${mk} · ${buckets.length} buckets · ${jars.length} jars · ${g0(c.total)}`.replace(/\s+/g, " "), p: prep }, blocks: [
+  const M = { grp: "MX", rh: `Mixing checklist · ${esc(P.title)}`, band: { t: "Mixing checklist", s: `${vp}${L.name === "Vireo" ? "" : esc(L.name) + " "}${mk} · ${BK.length ? BK.length + (BK.length > 1 ? " buckets · " : " bucket · ") : ""}${jars.length} jars · ${g0(c.total)}`.replace(/\s+/g, " "), p: prep }, blocks: [
     ...draft,
     B(`<div class="sign"><div>Mixed by</div><div>Date / start time</div><div>Scale ID</div><div>Scale check P / F</div></div>`),
-    T(H2("1 · Labels · make these before you start") + `<p class="sm">${jars.length} jar labels (with target weight) and ${buckets.length} temporary bucket labels. Stick them on the empty containers now.</p>`,
+    T(H2("1 · Labels · make these before you start") + `<p class="sm">${jars.length} jar labels (with target weight)${BK.length ? ` and ${BK.length} temporary bucket labels` : ""}. Stick them on the empty containers now.</p>`,
       ["Jar labels", "", ""], labRows(jars.map(j => j.lbl), ""), { cls: "lab" }),
-    T("", ["Bucket labels", "", ""], labRows(buckets.map(b => `B${b.no} · ${vp}${esc(b.flavor)} · ${mk} · ${g0(b.total)}`), "bk"), { cls: "lab",
-      post: `<ul class="ck" style="margin-top:6px"><li>${BX}${jars.length} jar labels on clean jars</li><li>${BX}${buckets.length} bucket labels on clean, dry 2.5-gal buckets</li><li>${BX}${bs.length} batch sheets with METRC tags attached</li></ul>` }),
+    ...(BK.length ? [T("", ["Bucket labels", "", ""], labRows(BK.map(b => `${b.tag} · ${vp}${esc(b.flavor)} · ${mk} · ${g0(b.total)}`), "bk"), { cls: "lab", post: `<ul class="ck" style="margin-top:6px"><li>${BX}${jars.length} jar labels on clean jars</li>${BK.length ? `<li>${BX}${BK.length} bucket labels on clean, dry 2.5-gal buckets</li>` : ""}<li>${BX}${bs.length} batch sheets with METRC tags attached</li></ul>` })] : [B(`<ul class="ck" style="margin-top:6px"><li>${BX}${jars.length} jar labels on clean jars</li>${BK.length ? `<li>${BX}${BK.length} bucket labels on clean, dry 2.5-gal buckets</li>` : ""}<li>${BX}${bs.length} batch sheets with METRC tags attached</li></ul>`)]),
     B(H2("2 · Supplies") + `<ul class="ck">
-      <li>${BX}${buckets.length} × 2.5-gallon bucket (no higher than the 2-gallon line · max 7,500g)</li>
+      ${BK.length ? `<li>${BX}${BK.length} × 2.5-gallon bucket (no higher than the 2-gallon line · max 7,500g)</li>` : ""}
       <li>${BX}${jars.length} × large ball jar (max 1,650g each)</li>
       ${Object.entries(terpRows).map(([n, g]) => `<li>${BX}Terp bottle <b>${esc(n)}</b> · need ${g0(g)}</li>`).join("")}
       <li>${BX}PPE on, scale checked and tared, heat source ready</li></ul>`),
     T(H2("3 · Oil to pull"), ["Tag", "Item", "On hand", "Use", "Left after", "Weighed", "Done"],
       Object.entries(pullTot).map(([l, g]) => { const r = c.rows[l]; return `<tr class="tall"><td><b>${shortTag(l, P.mkt)}</b></td><td>${esc(r.item)}</td><td class="n">${g0(r.g)}</td><td class="n">${g0(g)}</td><td class="n">${g0(r.g - g)}</td><td class="w"></td><td>${BX}</td></tr>`; }), { right: [2, 3, 4] }),
-    ...buckets.map((b, i) => bucketBlock(b, i === 0)),
-    T(H2("5 · Close out"), ["Leftover package", "Expected left", "Weighed", "Returned"],
+    ...BK.map((b, i) => bucketBlock(b, i === 0)),
+    ...DJ.map((b, i) => jarBlock(b, i === 0)),
+    T(H2((BK.length && DJ.length ? "6" : "5") + " · Close out"), ["Leftover package", "Expected left", "Weighed", "Returned"],
       Object.entries(pullTot).map(([l, g]) => `<tr class="tall"><td>${shortTag(l, P.mkt)}</td><td class="n">${g0(c.rows[l].g - g)}</td><td class="w"></td><td>${BX}</td></tr>`), { right: [1] }),
     B(`<ul class="ck"><li>${BX}Jar actuals copied onto each batch sheet</li><li>${BX}Terp bottles weighed and put back</li><li>${BX}Sheets handed back to ${esc(D.user?.email?.split("@")[0] || "the planner")}</li><li>${BX}Issues written below</li><li>${BX}Area cleaned</li></ul>
        <p style="margin-top:10px">Notes: _____________________________________________________________________________________</p>
