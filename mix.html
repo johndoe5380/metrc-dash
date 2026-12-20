@@ -129,7 +129,8 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
   </div>
   <div class="scroll" style="margin-top:10px"><table id="grid"></table></div>
   <div class="row" style="margin-top:8px"><input id="newflav" placeholder="Add a flavor not listed (exact app name, e.g. Yuzu - S)" style="max-width:380px"><button class="sec mini" id="baddf">Add flavor</button>
-    <span class="muted" style="margin-left:auto">Terps <input id="terppct" class="xs" value="6">% of finished oil · Overfill <input id="over" class="xs" value="0">%</span></div>
+    <span class="muted" style="margin-left:auto">Terps <input id="terppct" class="xs" value="6">% of finished oil</span></div>
+  <div class="muted" style="margin-top:4px">Oil buffer = extra oil pulled and mixed for jar-side loss and overfill. Units, METRC quantities and labels stay at the order; jar weights include it. Defaults from past batches: 4G AIO 3%, everything else 2%.</div>
   <div class="row" style="margin-top:10px"><button id="b1">Next: check terps →</button></div>
 </section>
 
@@ -181,13 +182,13 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
 const JAR_MAX = 1650, BUCKET_MAX = 7500;
 const LINES = {
   vireo:   { name: "Vireo", owner: "vireo", forms: [
-              { form: "Vireo 510 Cart", g: 1, short: "510", suffix: "" },
-              { form: "Vireo 1G AIO",  g: 1, short: "1G AIO", suffix: " 1G" },
-              { form: "Vireo 2G AIO",  g: 2, short: "2G AIO", suffix: " 2G" },
-              { form: "Vireo 4G AIO",  g: 4, short: "4G AIO", suffix: " 4G" }], expYears: 2, pbPrefix: "V" },
-  next1:   { name: "Next1 Vape", owner: "n1", forms: [{ form: "Next1 Vape", g: 1, short: "510", suffix: "" }], expYears: 1, pbPrefix: "N1DV" },
-  portal:  { name: "Hazē Portal", owner: "n1", forms: [{ form: "Haze Portal Vape", g: 1, short: "Portal", suffix: "" }], expYears: 1, pbPrefix: "PV" },
-  juicebox:{ name: "Juice Box", owner: "n1", hte: true, forms: [{ form: "Juice Box Live Vape", g: 2, short: "Juice Box 2g", suffix: "" }], expYears: 1, pbPrefix: "JBL" }
+              { form: "Vireo 510 Cart", g: 1, short: "510", suffix: "", buf: 2 },
+              { form: "Vireo 1G AIO",  g: 1, short: "1G AIO", suffix: " 1G", buf: 2 },
+              { form: "Vireo 2G AIO",  g: 2, short: "2G AIO", suffix: " 2G", buf: 2 },
+              { form: "Vireo 4G AIO",  g: 4, short: "4G AIO", suffix: " 4G", buf: 3 }], expYears: 2, pbPrefix: "V" },
+  next1:   { name: "Next1 Vape", owner: "n1", forms: [{ form: "Next1 Vape", g: 1, short: "510", suffix: "", buf: 2 }], expYears: 1, pbPrefix: "N1DV" },
+  portal:  { name: "Hazē Portal", owner: "n1", forms: [{ form: "Haze Portal Vape", g: 1, short: "Portal", suffix: "", buf: 2 }], expYears: 1, pbPrefix: "PV" },
+  juicebox:{ name: "Juice Box", owner: "n1", hte: true, forms: [{ form: "Juice Box Live Vape", g: 2, short: "Juice Box 2g", suffix: "", buf: 2 }], expYears: 1, pbPrefix: "JBL" }
 };
 const ALIAS = { "bd": "blue dream", "og": "o.g. kush", "ogk": "o.g. kush", "og kush": "o.g. kush", "slh": "super lemon haze", "ssd": "strawberry sour diesel",
   "oa": "orange apricot", "zog": "z original", "z og": "z original", "zo": "z original", "z": "z original" };
@@ -426,25 +427,27 @@ function defaultFlavors(line) {
   return [...seen].sort();
 }
 function startPlan(p) {
-  P = p; $("line").value = P.line; $("mkt").value = P.mkt; $("mdate").value = P.date; $("ptitle").value = P.title; $("terppct").value = P.terp; $("over").value = P.over; $("jbt").value = P.jbt;
+  P = p; $("line").value = P.line; $("mkt").value = P.mkt; $("mdate").value = P.date; $("ptitle").value = P.title; $("terppct").value = P.terp; $("jbt").value = P.jbt;
   if (!P.flavors.length) P.flavors = defaultFlavors(P.line);
   ["c2", "c3", "c4"].forEach(i => $(i).classList.remove("on")); $("c1").classList.add("on"); $("sheet").style.display = "none";
   drawGrid(); $("c1").scrollIntoView({ behavior: "smooth" });
 }
 $("line").onchange = () => { P.line = $("line").value; P.flavors = defaultFlavors(P.line); P.units = {}; P.terpPick = {}; drawGrid(); };
-["mkt", "mdate", "ptitle", "terppct", "over", "jbt"].forEach(id => $(id).addEventListener("change", () => {
-  P.mkt = $("mkt").value; P.date = $("mdate").value; P.title = $("ptitle").value; P.terp = +$("terppct").value || 0; P.over = +$("over").value || 0; P.jbt = +$("jbt").value || 75;
+["mkt", "mdate", "ptitle", "terppct", "jbt"].forEach(id => $(id).addEventListener("change", () => {
+  P.mkt = $("mkt").value; P.date = $("mdate").value; P.title = $("ptitle").value; P.terp = +$("terppct").value || 0; P.jbt = +$("jbt").value || 75;
 }));
 function drawGrid() {
   const L = LINES[P.line];
-  $("grid").innerHTML = `<tr><th>Flavor</th>${L.forms.map(f => `<th class="n">${esc(f.short)} units</th>`).join("")}<th class="n">Oil g</th></tr>` +
+  $("grid").innerHTML = `<tr><th>Flavor</th>${L.forms.map(f => `<th class="n">${esc(f.short)} units</th>`).join("")}<th class="n">Oil g incl. buffer</th></tr>` +
+    `<tr style="background:#F4F4F7"><td><b>Oil buffer %</b></td>${L.forms.map((f, i) => `<td class="n"><input class="xs" data-buf="${i}" value="${bufPct(i)}"></td>`).join("")}<td></td></tr>` +
     P.flavors.map(fl => `<tr><td>${esc(fl)}</td>${L.forms.map((f, i) => `<td class="n"><input class="xs" data-u="${esc(fl)}|${i}" value="${P.units[fl + "|" + i] || ""}"></td>`).join("")}<td class="n" data-g="${esc(fl)}"></td></tr>`).join("");
+  document.querySelectorAll("[data-buf]").forEach(inp => inp.oninput = () => { P.buf = P.buf || {}; P.buf[P.line] = P.buf[P.line] || {}; P.buf[P.line][inp.dataset.buf] = inp.value.trim() === "" ? "" : +inp.value; gridTotals(); });
   document.querySelectorAll("[data-u]").forEach(inp => inp.oninput = () => { const v = +inp.value.replace(/,/g, "") || 0; if (v) P.units[inp.dataset.u] = v; else delete P.units[inp.dataset.u]; gridTotals(); });
   gridTotals();
 }
 function gridTotals() {
   const L = LINES[P.line];
-  for (const fl of P.flavors) { const g = L.forms.reduce((s, f, i) => s + (P.units[fl + "|" + i] || 0) * f.g, 0) * (1 + P.over / 100); const c = document.querySelector(`[data-g="${CSS.escape(fl)}"]`); if (c) c.textContent = g ? fmt(g) : ""; }
+  for (const fl of P.flavors) { const g = L.forms.reduce((s, f, i) => s + (P.units[fl + "|" + i] || 0) * f.g * (1 + bufPct(i) / 100), 0); const c = document.querySelector(`[data-g="${CSS.escape(fl)}"]`); if (c) c.textContent = g ? fmt(g) : ""; }
 }
 $("paste").addEventListener("paste", e => {
   const html = e.clipboardData && e.clipboardData.getData("text/html");
@@ -464,13 +467,14 @@ $("bparse").onclick = () => {
 };
 $("baddf").onclick = () => { const v = $("newflav").value.trim(); if (v && !P.flavors.includes(v)) { P.flavors.push(v); $("newflav").value = ""; drawGrid(); } };
 
+const bufPct = i => { const v = P.buf && P.buf[P.line] && P.buf[P.line][i]; return v != null && v !== "" ? +v : LINES[P.line].forms[i].buf; };
 /* batches derived from grid */
 function batches() {
   const L = LINES[P.line], out = [];
   for (const fl of P.flavors) L.forms.forEach((f, i) => {
     const u = P.units[fl + "|" + i] || 0; if (!u) return;
-    const name = fl + f.suffix, g = r1(u * f.g * (1 + P.over / 100));
-    out.push({ key: fl + "|" + i, flavor: fl, form: f.form, short: f.short, name, units: u, fill: f.g, g });
+    const name = fl + f.suffix, buf = bufPct(i), g = r1(u * f.g * (1 + buf / 100));
+    out.push({ key: fl + "|" + i, flavor: fl, form: f.form, short: f.short, name, units: u, fill: f.g, g, buf });
   });
   return out;
 }
@@ -669,7 +673,7 @@ function drawBatches() {
   if (D.rtaErr) flags.push(["w", `RTA status didn't load from the N1 app (${D.rtaErr}) — every test defaults to on.`]);
   { const gaps = {}; for (const b of bs) for (const x of TESTS) if (!x.lock && !ST[b.key].sel[x.k] && ["due", "none"].includes(ST[b.key].info[x.k].state)) (gaps[x.label] = gaps[x.label] || []).push(`${baseName(b.name)} ${b.short}`);
     for (const [lab, list] of Object.entries(gaps)) flags.push(["w", `${lab} isn't ticked, and RTA doesn't cover it for: ${list.join(", ")}. Tick it if this run needs the full panel.`]); }
-  $("batches").innerHTML = `<tr><th>Batch (app name)</th><th>SKU</th><th class="n">Units</th><th class="n">Oil g</th><th class="n">Jars</th><th>METRC tag (last 5 or full)</th><th>Tag check</th><th class="n">Sample units</th><th>PB number</th></tr>` +
+  $("batches").innerHTML = `<tr><th>Batch (app name)</th><th>SKU</th><th class="n">Units</th><th class="n">Oil g (incl. buffer)</th><th class="n">Jars</th><th>METRC tag (last 5 or full)</th><th>Tag check</th><th class="n">Sample units</th><th>PB number</th></tr>` +
     bs.map(b => {
       const st = ST[b.key], sk = "s:" + b.key, sts = P.tagState[sk];
       const stsHtml = !P.tags[sk] ? `<span class="tag warn">Enter sample tag</span>` : !sts ? `<span class="tag info">Not checked</span>` : sts.ok ? `<span class="tag ok">Available</span>` : `<span class="tag bad">${esc(sts.msg)}</span>`;
@@ -873,7 +877,7 @@ function buildSheet(final) {
         .concat([`<tr class="tot"><td colspan="5">Total finished oil</td><td class="n">${g0(c.total)}</td><td></td></tr>`]), { right: [3, 5, 6] }),
     T(H2("4 · Batches, PB numbers and samples"), ["Batch", "SKU", "PB", "Expires", "Units", "Sample", "Tests", "Oil"],
       bs.map(b => `<tr><td>${esc(skuTitle(b))}</td><td>${esc(b.short)}</td><td>${esc(P.pbs[b.key])}</td><td>${expDate(P.date, L.expYears)}</td><td class="n">${fmt(b.units)}</td><td>${sampleLabel(b)} · ${P.samples[b.key] ?? "?"}u</td><td>${esc(ST[b.key].labels.join(", "))}</td><td class="n">${g0(b.g)}</td></tr>`),
-      { right: [4, 7], post: `<p class="sm" style="margin-top:6px">Terps ${P.terp}% of finished oil · overfill ${P.over}% · bucket max 7,500g incl. terps · jar max 1,650g · THC from METRC package tests${L.hte ? ` · Juice Box target ${P.jbt}% Total THC, base ${(c.h * 100).toFixed(1)}% HTE` : ""}.</p>` })
+      { right: [4, 7], post: `<p class="sm" style="margin-top:6px">Terps ${P.terp}% of finished oil · oil buffer ${[...new Set(bs.map(b => b.short + " " + b.buf + "%"))].join(", ")} (jar weights include it; units do not) · bucket max 7,500g incl. terps · jar max 1,650g · THC from METRC package tests${L.hte ? ` · Juice Box target ${P.jbt}% Total THC, base ${(c.h * 100).toFixed(1)}% HTE` : ""}.</p>` })
   ] };
 
   /* ---------- CREATOR: one tracking sheet per batch ---------- */
@@ -889,6 +893,7 @@ function buildSheet(final) {
           <tr><td>PB number</td><td><b>${esc(P.pbs[b.key])}</b></td></tr>
           <tr><td>Mix date · expires</td><td>${esc(P.date)} · ${expDate(P.date, L.expYears)}</td></tr>
           <tr><td>Units (fill ${b.fill}g)</td><td>${fmt(b.units)} incl. ${P.samples[b.key] ?? "__"} sample units</td></tr>
+          <tr><td>Oil (incl. ${b.buf}% buffer)</td><td>${g0(b.g)}</td></tr>
           <tr><td>Jars</td><td>${x.jars.length}</td></tr>
           <tr><td>Est. Total THC</td><td>${thc != null ? thc.toFixed(1) + "%" : "–"}</td></tr></tbody></table></div>
         <div class="affix">Affix METRC tag here<small>4" × 3" tag · ${batchLabel(b)} · ${esc(skuTitle(b))} · ${esc(b.short)}</small></div></div>
