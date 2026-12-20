@@ -466,6 +466,35 @@ function defaultFlavors(line) {
   for (const r of D.hist) if (L.forms.some(f => f.form === r.form) && new Date(r.created_at) > cutoff && !/test/i.test(r.name)) { const b = baseName(r.name); if (b && !/\(/.test(r.name)) seen.add(b); }
   return [...seen].sort();
 }
+/* A batch is locked once it has sent anything real: a METRC package, sample or adjustment,
+   or N1 app changes that were not rolled back. Then steps 1–3 lock for the whole plan (they reshape
+   every batch), and that batch's tags, sample, tests and log inputs lock. Corrections go through the batch log. */
+function realWrites(e) {
+  if (!e) return [];
+  const w = [];
+  if (e.metrc && typeof e.metrc === "object") w.push("METRC package");
+  if (e.smetrc && typeof e.smetrc === "object") w.push("METRC sample");
+  if (e.adj && !e.adj.error) w.push("METRC adjustment");
+  if ((e.corr || []).some(c => !c.error)) w.push("METRC correction");
+  if (e.n1 && !e.n1.rolledBack && (e.n1.ops || []).length) w.push("N1 app changes");
+  return w;
+}
+function lockedKeys() { const s = new Set(); for (const [k, e] of Object.entries(P?.log?.batches || {})) if (realWrites(e).length) s.add(k); return s; }
+function applyLock() {
+  if (!P) return; const L = lockedKeys(), on = L.size > 0;
+  for (const id of ["c1", "c2", "c3"]) {
+    const sec = $(id); if (!sec) continue;
+    sec.querySelectorAll("input,select,textarea,button").forEach(x => { if (["b1", "b2", "b3"].includes(x.id)) return; if (on) { x.disabled = true; x.dataset.locked = "1"; } else if (x.dataset.locked) { x.disabled = false; delete x.dataset.locked; } });
+    let bn = sec.querySelector(".lockban");
+    if (on && !bn) { sec.insertAdjacentHTML("afterbegin", `<div class="flags lockban"><div class="w">Locked: ${L.size} batch${L.size > 1 ? "es have" : " has"} sent real changes to METRC or the N1 app. Make corrections in the batch log (step 5).</div></div>`); }
+    if (!on && bn) bn.remove();
+  }
+  if (!on) return;
+  for (const k of L) {
+    document.querySelectorAll(`[data-tag="${CSS.escape(k)}"],[data-tag="${CSS.escape("s:" + k)}"],[data-pb="${CSS.escape(k)}"],[data-smp="${CSS.escape(k)}"]`).forEach(x => { x.disabled = true; x.title = "Locked: sent to METRC / N1 app"; });
+    document.querySelectorAll("[data-test]").forEach(x => { const d = x.dataset.test; if (d.slice(0, d.lastIndexOf("|")) === k) { x.disabled = true; } });
+  }
+}
 async function resumePlan(p) {
   startPlan(p); const st = P.stage || 1;
   try {
@@ -500,6 +529,7 @@ function drawGrid() {
   document.querySelectorAll("[data-buf]").forEach(inp => inp.oninput = () => { P.buf = P.buf || {}; P.buf[P.line] = P.buf[P.line] || {}; P.buf[P.line][inp.dataset.buf] = inp.value.trim() === "" ? "" : +inp.value; gridTotals(); });
   document.querySelectorAll("[data-u]").forEach(inp => inp.oninput = () => { const v = +inp.value.replace(/,/g, "") || 0; if (v) P.units[inp.dataset.u] = v; else delete P.units[inp.dataset.u]; gridTotals(); });
   gridTotals();
+  applyLock();
 }
 function gridTotals() {
   const L = LINES[P.line];
@@ -573,6 +603,7 @@ function drawTerps() {
     P.terpPick[s.dataset.tp] = s.value; drawTerps(); });
   $("terpflags").innerHTML = flags.map(([k, m]) => `<div class="${k}">${esc(m)}</div>`).join("") || `<div class="g">All terps covered.</div>`;
   $("terpflags").insertAdjacentHTML("beforeend", `<div class="muted" style="padding:4px 0">On-hand is the N1 app figure, not a physical count — weigh before you start.</div>`);
+  applyLock();
 }
 $("b2").onclick = async () => {
   if (Object.keys(terpNeed()).some(fl => !P.terpPick[fl])) { alert("Pick a terp bottle for every flavor."); return; }
@@ -677,6 +708,7 @@ function drawOil() {
   document.querySelectorAll("[data-dn]").forEach(x => x.onclick = () => mv(x.dataset.dn, 1));
   document.querySelectorAll("[data-src]").forEach(x => x.onchange = () => { const l = x.dataset.src; P.oilSrc[l] = { kind: x.value, name: P.oilSrc[l]?.name ?? rows[l].shipper ?? "" }; drawOil(); });
   document.querySelectorAll("[data-srcn]").forEach(x => x.onchange = () => { const l = x.dataset.srcn; P.oilSrc[l] = { kind: "third", name: x.value.trim() }; drawOil(); });
+  applyLock();
 }
 $("baddp").onclick = async () => {
   const l = $("addpkg").value.trim().toUpperCase(); if (!/^[0-9A-Z]{24}$/.test(l)) { alert("Enter the full 24-character METRC tag."); return; }
@@ -766,7 +798,7 @@ function drawBatches() {
   document.querySelectorAll("[data-tag]").forEach(x => x.onchange = () => {
     const v = x.value.trim().toUpperCase(), k0 = x.dataset.tag; if (v) P.tags[k0] = v; else delete P.tags[k0]; delete P.tagState[k0];
     if (v && $("autofill").checked) { const slots = batches().flatMap(b => [b.key, "s:" + b.key]), i0 = slots.indexOf(k0);
-      slots.slice(i0 + 1).forEach((k, n) => { P.tags[k] = nextTag(v, n + 1); delete P.tagState[k]; }); }
+      const LK = lockedKeys(); slots.slice(i0 + 1).forEach((k, n) => { if (LK.has(k.replace(/^s:/, ""))) return; P.tags[k] = nextTag(v, n + 1); delete P.tagState[k]; }); }
     redraw4(); });
   document.querySelectorAll("[data-smp]").forEach(x => x.onchange = () => { P.samples[x.dataset.smp] = x.value.trim() === "" ? "" : +x.value; redraw4(); });
   document.querySelectorAll("[data-pb]").forEach(x => x.onchange = () => { P.pbs[x.dataset.pb] = x.value.trim().toUpperCase(); redraw4(); });
@@ -774,12 +806,13 @@ function drawBatches() {
   const needs = (b, tk) => ["due", "none"].includes(ST[b.key].info[tk].state);       // RTA not achieved, expired or revalidation due
   const target = tk => bs.filter(b => needs(b, tk));
   const allOn = tk => target(tk).length ? target(tk).every(b => ST[b.key].sel[tk]) : bs.every(b => ST[b.key].sel[tk]), someOn = tk => bs.some(b => ST[b.key].sel[tk]);
-  const setAll = (tk, on) => { for (const b of bs) { if (!ST[b.key].allowed.some(x => x.k === tk)) continue; if (on && !needs(b, tk)) continue; P.tests[b.key][tk] = on; } };
+  const setAll = (tk, on) => { const LK = lockedKeys(); for (const b of bs) { if (LK.has(b.key)) continue; if (!ST[b.key].allowed.some(x => x.k === tk)) continue; if (on && !needs(b, tk)) continue; P.tests[b.key][tk] = on; } };
   $("alltests").innerHTML = TESTS.filter(x => bs.some(b => ST[b.key].allowed.includes(x))).map(x => `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E"><input type="checkbox" style="width:auto" data-all="${x.k}" ${allOn(x.k) ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label}${!x.lock && someOn(x.k) && !allOn(x.k) ? " <span class='muted'>(some)</span>" : ""}</label>`).join("") +
     (P.lastTest && !TESTS.find(x => x.k === P.lastTest.tk).lock && (P.lastTest.on ? !allOn(P.lastTest.tk) : someOn(P.lastTest.tk))
       ? ` <button class="mini" id="applyall">${P.lastTest.on ? "Add" : "Remove"} ${TESTS.find(x => x.k === P.lastTest.tk).label} ${P.lastTest.on ? "to every sample RTA doesn't cover" : "from all samples"}</button>` : "");
   document.querySelectorAll("[data-all]").forEach(x => x.onchange = () => { setAll(x.dataset.all, x.checked); P.lastTest = null; redraw4(); });
   if ($("applyall")) $("applyall").onclick = () => { setAll(P.lastTest.tk, P.lastTest.on); P.lastTest = null; redraw4(); };
+  applyLock();
 }
 $("bcheck").onclick = async () => {
   const bs = batches(), mk = P.mkt === "R" ? "rec" : "med"; $("tagmsg").textContent = "Checking…";
@@ -1108,6 +1141,7 @@ async function drawLog() {
         ${Object.entries(e.oil).map(([l, g]) => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(plan4().c.used[l] != null ? batchInputs(plan4().bs, plan4().buckets)[b.key].oil[l] : g)}</td><td class="n"><input class="xs" style="width:90px" data-oil="${l}" value="${g}"></td></tr>`).join("")}
         <tr><td>Terpenes</td><td>${esc(D.terps.find(t => t.id === P.terpPick[b.flavor])?.name || "?")}</td><td class="n">${fmt(batchInputs(plan4().bs, plan4().buckets)[b.key].terp)}</td><td class="n"><input class="xs" style="width:90px" data-f="terp" value="${e.terp}"></td></tr></table>
       ${lossBox(b, e)}
+      ${corrBox(b, e)}
       <div class="row" style="margin-top:8px">
         <label style="margin:0" class="row"><input type="checkbox" data-f="verified" ${e.verified ? "checked" : ""} style="width:auto"> I checked these against the batch sheet</label>
         <button class="sec mini" data-act="preview">Check with METRC (preview)</button>
@@ -1130,7 +1164,11 @@ async function drawLog() {
       if (f !== "verified" && !/^adj/.test(f)) e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-oil]").forEach(inp => inp.onchange = () => { e.oil[inp.dataset.oil] = +String(inp.value).replace(/,/g, "") || 0; e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-act]").forEach(btn => btn.onclick = () => logAction(k, btn.dataset.act, btn));
+    if (realWrites(e).length) {
+      card.querySelectorAll("[data-f],[data-oil]").forEach(x => { if (/^(filled|leftover|adj)/.test(x.dataset.f || "")) return; x.disabled = true; x.title = "Locked: sent to METRC / N1 app. Use Corrections below."; });
+    }
   });
+  applyLock();
 }
 /* after filling: what was really lost (oil mixed − oil in filled units − leftover) vs the buffer */
 function lossCalc(e) {
@@ -1148,6 +1186,24 @@ function lossBox(b, e) {
     ${L ? `<span class="tag ${L.pct > b.buf ? "bad" : L.pct < 0 ? "warn" : "ok"}">Loss ${fmt(L.loss)} g · ${L.pct.toFixed(1)}% (buffer ${b.buf}%)</span>
       <span class="muted">mixed ${fmt(L.mixed)} g − ${fmt(e.filled)} units × ${e.fill} g − ${fmt(L.left)} g left</span>` : `<span class="muted">Enter these at the end of filling to measure real loss for ${esc(b.short)}.</span>`}
     ${adjBox(b, e)}</div>`;
+}
+/* Corrections for a locked batch: a METRC adjustment on the batch package or one of its source oil packages.
+   Logged on the batch (who, when, what) so the plan shows every change made after the fact. */
+const CORR_REASONS = ["Over Pulled", "Under Pulled", "Incorrect Quantity", "Processing Loss"];
+function corrBox(b, e) {
+  if (!realWrites(e).length) return "";
+  const pk = [[P.tags[b.key], "Each", "Batch package"], ...Object.keys(e.oil).map(l => [l, "Grams", P.oil.find(o => o.label === l)?.item || "Source oil"])].filter(x => x[0]);
+  const hist = (e.corr || []).map(c => `<li>${c.error ? `<span class="err">Failed</span>` : "Sent"} · ${esc(shortTag(c.label, P.mkt))} ${c.quantity > 0 ? "+" : ""}${fmt(c.quantity)} ${c.unit_of_measure === "Each" ? "each" : "g"} · ${esc(c.reason)} · ${esc(c.note)} · ${esc(c.by || "")} ${new Date(c.at).toLocaleString()}${c.error ? ` · ${esc(c.error)}` : ""}</li>`).join("");
+  return `<details style="margin-top:8px" ${(e.corr || []).length ? "open" : ""}><summary><b>Corrections</b> <span class="muted">— this batch is locked (${esc(realWrites(e).join(", "))}); fix it here with a METRC adjustment</span></summary>
+    <div class="row" style="margin-top:6px">
+      <select class="xs" data-c="label">${pk.map(([l, u, n]) => `<option value="${l}|${u}">${esc(shortTag(l, P.mkt))} · ${esc(n)} (${u === "Each" ? "each" : "g"})</option>`).join("")}</select>
+      <input class="xs" style="width:90px" data-c="qty" placeholder="+/- change">
+      <select class="xs" data-c="reason">${CORR_REASONS.map(r => `<option>${r}</option>`).join("")}</select>
+      <input class="xs" style="flex:1;min-width:240px" data-c="note" placeholder="What happened (shows in METRC)">
+      <button class="mini" data-act="corr" ${P.log.test || !e.metrc ? "disabled" : ""} title="${P.log.test ? "Off in test mode" : !e.metrc ? "After the batch package is in METRC" : ""}">Send correction</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:4px">Use − to take away and + to add. Over Pulled / Under Pulled on a source package is how the team fixes oil today. If the N1 app numbers change too (bulk distillate weight, Vireo prepay draw), update them in the app as well. N1 changes from this tool can still be undone with "Roll back N1 app" until the batch is in METRC.</div>
+    ${hist ? `<ul style="margin:6px 0 0;font-size:12px">${hist}</ul>` : ""}</details>`;
 }
 /* METRC adjustment to the batch package once the filled count is known.
    Change = units filled − units the package was created with (samples come out of both, so they cancel).
@@ -1216,6 +1272,17 @@ async function logAction(k, act, btn) {
       if (!confirm(`Create test sample ${P.tags["s:" + k]} (${P.samples[k]} each from ${P.tags[k]}) for ${sampleTests()[k].labels.join(", ")}?\n\nThis is real and goes out under your METRC login.`)) return;
       const r = await metrcFn({ action: "create", market, kind: "testing", outputs: [sampleOutput(b, e)], client_request_id: crypto.randomUUID() });
       if (r.error || r.ok === false) e.spreview = { ok: false, problems: r.problems || [{ field: "METRC", message: r.message || r.error }] }; else e.smetrc = r;
+    } else if (act === "corr") {
+      if (P.log.test) throw new Error("Test mode is on.");
+      const card = btn.closest("[data-log]"), g = s => card.querySelector(`[data-c="${s}"]`).value.trim();
+      const [label, uom] = g("label").split("|"), qty = +g("qty").replace(/,/g, ""), reason = g("reason"), note = g("note");
+      if (!qty) throw new Error("Enter the change, e.g. -25 or 12.");
+      if (!note) throw new Error("Add a note saying what happened.");
+      const o = { label, quantity: qty, unit_of_measure: uom, reason, note, adjustment_date: new Date().toISOString().slice(0, 10) };
+      if (!confirm(`Adjust METRC package ${label} by ${qty > 0 ? "+" : ""}${qty} ${uom}?\n\nReason: ${reason}\nNote: ${note}\n\nThis is real and goes out under your METRC login.`)) return;
+      const r = await metrcFn({ action: "adjust", market, adjustments: [o], client_request_id: crypto.randomUUID() });
+      const ok = !(r.error || r.ok !== true);
+      (e.corr = e.corr || []).push({ ...o, at: Date.now(), by: D.user?.email, ...(ok ? { result: r } : { error: r.message || r.error || (r.problems || []).map(p => p.message).join(" · ") || "failed" }) });
     } else if (act === "adjust") {
       if (P.log.test) throw new Error("Test mode is on.");
       if (!e.metrc) throw new Error("Push the batch package to METRC first.");
