@@ -402,7 +402,8 @@ function rtaInfo(b, test, planCover) {
      Bonsai fresh-frozen comes without microbial tests, so N1-made HTE/live resin/rosin from it needs myco; purchased HTE (tested by the seller) doesn't.  */
 function mycoSources(b) {
   if (!LINES[P.line].hte) return [];
-  return (P.oil || []).filter(o => P.oilSel[o.label] && o.kind === "concentrate" && !o.shipper).map(o => shortTag(o.label, P.mkt));
+  // N1-made HTE that has already passed its own testing (incl. microbial + mycotoxins) doesn't carry the requirement into the vape batch
+  return (P.oil || []).filter(o => P.oilSel[o.label] && o.kind === "concentrate" && !o.shipper && o.lab !== "TestPassed").map(o => shortTag(o.label, P.mkt));
 }
 function testsFor(b) { return TESTS.filter(x => x.k !== "myco" || mycoSources(b).length); }
 /* tests for every sample, in batch order; applies defaults where the planner hasn't chosen */
@@ -414,7 +415,7 @@ function sampleTests() {
     const allowed = testsFor(b);
     for (const tst of TESTS) {
       if (!allowed.includes(tst)) { sel[tst.k] = false; info[tst.k] = { state: "na", text: "Not required for this SKU" }; continue; }
-      const i = tst.k === "myco" ? { state: "none", text: `Required: N1-made HTE ${mycoSources(b).join(", ")} is from untested wet whole plant (Rule 4-215(H)(1)); RTA may cover it under 4-245` } : rtaInfo(b, tst, cover);
+      const i = tst.k === "myco" ? { state: "none", text: `Required: N1-made HTE ${mycoSources(b).join(", ")} hasn't passed its own testing yet and is from untested wet whole plant (Rule 4-215(H)(1))` } : rtaInfo(b, tst, cover);
       info[tst.k] = i;
       if (tst.lock) sel[tst.k] = true;
       else if (!(tst.k in sel)) sel[tst.k] = i.state === "due" || i.state === "none";   // no RTA, expired, or full panel due
@@ -713,7 +714,7 @@ function drawBatches() {
       <tr style="background:#F4F9FC"><td colspan="5" style="padding-left:22px"><b>↳ Sample</b> · ${LINES[P.line].owner === "vireo" ? "Vireo " : ""}${esc(baseName(b.name))} ${esc(b.short)} sample
         <div class="row" style="gap:6px;margin-top:4px">${st.allowed.map(x => { const i = st.info[x.k], cls = { ok: "ok", na: "info", due: "bad", none: "warn", req: "info" }[i.state];
           return `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E" title="${esc(i.text)}"><input type="checkbox" style="width:auto" data-test="${esc(b.key)}|${x.k}" ${st.sel[x.k] ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label} <span class="tag ${cls}">${i.state === "ok" ? "RTA OK" : i.state === "na" ? "N/A" : i.state === "req" ? "always" : i.state === "none" ? "no RTA" : "due"}</span></label>`; }).join("")}</div>
-        <div class="muted" style="font-size:11px;margin-top:2px">${st.allowed.filter(x => !x.lock).map(x => `${x.label}: ${esc(st.info[x.k].text)}`).join(" · ")}${st.allowed.some(x => x.k === "micro") ? " · Microbial is required on vape batches (Rule 4-215(C), (E)(1))" : ""}${st.allowed.some(x => x.k === "myco") ? "" : " · Mycotoxins not required (no untested wet whole plant in this batch)"}</div></td>
+        <div class="muted" style="font-size:11px;margin-top:2px">${st.allowed.filter(x => !x.lock).map(x => `${x.label}: ${esc(st.info[x.k].text)}`).join(" · ")}${st.allowed.some(x => x.k === "micro") ? " · Microbial is required on vape batches (Rule 4-215(C), (E)(1))" : ""}${st.allowed.some(x => x.k === "myco") ? "" : " · Mycotoxins not required (every input has passed its own testing or isn't from untested wet whole plant)"}</div></td>
         <td><input class="sm" style="width:210px" data-tag="${esc(sk)}" value="${esc(P.tags[sk] || "")}" placeholder="sample tag ${P.mkt}·last 5"></td><td>${stsHtml}</td>
         <td class="n"><input class="xs" data-smp="${esc(b.key)}" value="${P.samples[b.key] ?? ""}"></td><td></td></tr>`;
     }).join("");
