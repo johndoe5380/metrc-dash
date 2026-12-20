@@ -314,7 +314,7 @@ function newPlan() {
   return { id: null, line: "vireo", mkt: "R", date: new Date().toLocaleDateString("en-CA"), title: "", terp: 6, over: 0, jbt: 75,
            flavors: [], units: {},            // units["flavor|formIdx"] = n
            terpPick: {},                      // flavor -> input_materials.id
-           oil: [], oilSel: {}, oilOrder: [], oilAck: {}, oilSrc: {},   // oil rows, selection, order, test-ack, vireo source
+           oil: [], oilSel: {}, oilOrder: [], oilAck: {}, oilSrc: {}, oilCap: {},   // oil rows, selection, order, test-ack, vireo designation, use-up-to cap
            tags: {}, samples: {}, pbs: {}, tagState: {}, status: "planned" };
 }
 
@@ -474,7 +474,7 @@ function oilCalc() {
   const rows = Object.fromEntries(P.oil.map(r => [r.label, r]));
   const sel = P.oilOrder.filter(l => P.oilSel[l] && rows[l]);
   const dist = sel.filter(l => !isHte(rows[l])), hte = sel.filter(l => isHte(rows[l]));
-  const pot = ls => { const g = ls.reduce((s, l) => s + rows[l].g, 0); const known = ls.filter(l => rows[l].potency?.thc != null); const gk = known.reduce((s, l) => s + rows[l].g, 0);
+  const pot = ls => { const known = ls.filter(l => rows[l].potency?.thc != null); const gk = known.reduce((s, l) => s + Math.min(rows[l].g, P.oilCap[l] > 0 ? P.oilCap[l] : Infinity), 0);
     return gk ? known.reduce((s, l) => s + rows[l].g * rows[l].potency.thc, 0) / gk : null; };
   let h = 0, why = null;
   if (LINES[P.line].hte) {
@@ -483,7 +483,8 @@ function oilCalc() {
     else if (hte.length) why = "Potency missing for some selected packages — can't solve the split.";
   }
   const needH = base * h, needD = base - needH;
-  const rem = Object.fromEntries(sel.map(l => [l, rows[l].g]));
+  const avail = l => Math.min(rows[l].g, P.oilCap[l] > 0 ? P.oilCap[l] : Infinity);
+  const rem = Object.fromEntries(sel.map(l => [l, avail(l)]));
   const dH = draw({ ...rem }, hte, needH), dD = draw({ ...rem }, dist, needD);
   const used = {}; for (const t of dH.take.concat(dD.take)) used[t.label] = (used[t.label] || 0) + t.g;
   const usedG = Object.values(used).reduce((a, b) => a + b, 0);
@@ -493,35 +494,41 @@ function oilCalc() {
 function drawOil() {
   const c = oilCalc(), flags = [], rows = c.rows, vireo = LINES[P.line].owner === "vireo";
   const labState = r => r.hold ? `<span class="tag bad">On hold</span>` : r.lab === "TestPassed" ? `<span class="tag ok">Passed</span>` : r.lab === "TestFailed" ? `<span class="tag bad">Failed</span>` : /Submitted|Testing/i.test(r.lab || "") ? `<span class="tag warn">In testing</span>` : `<span class="tag warn">${esc(r.lab || "No result")}</span>`;
-  $("oil").innerHTML = `<tr><th>Use</th><th>Order</th><th>Tag</th><th>Item</th><th>Type</th><th class="n">On hand g</th><th class="n">THC %</th><th>Test</th><th class="n">Use g</th><th class="n">Left g</th><th>N1 app</th>${vireo ? "<th>Vireo source</th>" : ""}</tr>` +
+  $("oil").innerHTML = `<tr><th>Use</th><th>Order</th><th>Tag</th><th>Item · origin · METRC note</th><th>Type</th><th class="n">On hand g</th><th class="n">THC %</th><th>Test</th><th class="n">Use up to g</th><th class="n">Plan uses g</th><th class="n">Left g</th><th>N1 app</th>${vireo ? "<th>Counts toward</th>" : ""}</tr>` +
     P.oilOrder.filter(l => rows[l]).map((l, i) => {
       const r = rows[l], on = !!P.oilSel[l], u = c.used[l] || 0, bad = r.hold || r.lab !== "TestPassed";
       const app = inApp(l), inapp = app.conc || app.vin;
       if (on && bad && !P.oilAck[l]) flags.push(["b", `${shortTag(l, P.mkt)} (${r.item}) is ${r.hold ? "on hold" : (r.lab || "untested")} — tick "use anyway" if you mean to.`]);
       if (on && r.potency && r.potency.level > 0) flags.push(["w", `${shortTag(l, P.mkt)}: THC ${r.potency.thc}% comes from a parent package's test (${shortTag(r.potency.from, P.mkt)}), not its own.`]);
-      if (on && !inapp) flags.push(["w", `${shortTag(l, P.mkt)} isn't in the N1 app yet — ${vireo ? "it'll be created as a Vireo input" : "it'll be created as bulk distillate"} when the batch log is published (pass 2).`]);
+      if (on && !inapp) flags.push(["w", `${shortTag(l, P.mkt)} isn't in the N1 app yet — ` + (!vireo ? "it'll be added as N1 bulk distillate"
+        : (P.oilSrc[l]?.kind || "prepay") === "prepay" && !r.shipper ? "it'll be added as N1 bulk distillate, and only the grams this plan uses move to Vireo's prepay"
+        : "it'll be added as a Vireo input") + " when the batch log is published (next version)."]);
       const src = P.oilSrc[l] || { kind: "prepay", name: r.shipper || "" };
       return `<tr class="${on && bad && !P.oilAck[l] ? "hi" : ""}"><td><input type="checkbox" data-sel="${l}" ${on ? "checked" : ""} style="width:auto"></td>
         <td><button class="sec mini" data-up="${l}">▲</button><button class="sec mini" data-dn="${l}">▼</button></td>
-        <td title="${esc(l)}">${shortTag(l, P.mkt)}</td><td>${esc(r.item)}${r.shipper ? `<div class="muted">from ${esc(r.shipper)}</div>` : ""}</td><td>${isHte(r) ? "HTE / live terp" : "Distillate"}</td>
+        <td title="${esc(l)}">${shortTag(l, P.mkt)}</td><td>${esc(r.item)}<div class="muted">${r.shipper ? "Received from " + esc(r.shipper) : "Made by N1"}</div>${r.note ? `<div class="muted" style="color:#0B8EC0">METRC note: ${esc(r.note)}</div>` : ""}</td><td>${isHte(r) ? "HTE / live terp" : "Distillate"}</td>
         <td class="n">${fmt(r.g)}</td><td class="n">${r.potency?.thc ?? "–"}${r.potency?.level ? "*" : ""}</td>
         <td>${labState(r)}${bad && on ? `<label style="display:inline;margin-left:6px"><input type="checkbox" data-ack="${l}" ${P.oilAck[l] ? "checked" : ""} style="width:auto"> use anyway</label>` : ""}</td>
-        <td class="n">${u ? fmt(u) : ""}</td><td class="n">${on ? fmt(r.g - u) : ""}</td>
+        <td class="n">${on ? `<input class="xs" style="width:80px" data-cap="${l}" value="${P.oilCap[l] || ""}" placeholder="all">` : ""}</td><td class="n">${u ? fmt(u) : ""}</td><td class="n">${on ? fmt(r.g - u) : ""}</td>
         <td>${inapp ? `<span class="tag ok">In app</span>` : `<span class="tag warn">Not in app</span>`}</td>
-        ${vireo ? `<td>${on ? `<select data-src="${l}" style="width:auto"><option value="prepay" ${src.kind === "prepay" ? "selected" : ""}>Next1 — Vireo prepay</option><option value="third" ${src.kind === "third" ? "selected" : ""}>3rd party bought from Vireo</option></select>
+        ${vireo ? `<td>${on ? `<select data-src="${l}" style="width:auto"><option value="prepay" ${src.kind === "prepay" ? "selected" : ""}>Vireo 300kg prepay (N1 oil)</option><option value="third" ${src.kind === "third" ? "selected" : ""}>3rd party oil bought by Vireo</option></select>
            ${src.kind === "third" ? `<input data-srcn="${l}" value="${esc(src.name)}" placeholder="3rd party name" style="margin-top:4px">` : ""}` : ""}</td>` : ""}</tr>`;
     }).join("") +
-    `<tr class="tot"><td colspan="5">Selected</td><td class="n">${fmt(Object.keys(P.oilSel).filter(l => P.oilSel[l] && rows[l]).reduce((s, l) => s + rows[l].g, 0))}</td><td></td><td></td><td class="n">${fmt(Object.values(c.used).reduce((a, b) => a + b, 0))}</td><td colspan="${vireo ? 3 : 2}">needed ${fmt(c.base)} g oil</td></tr>`;
+    `<tr class="tot"><td colspan="5">Selected</td><td class="n">${fmt(Object.keys(P.oilSel).filter(l => P.oilSel[l] && rows[l]).reduce((s, l) => s + rows[l].g, 0))}</td><td></td><td></td><td></td><td class="n">${fmt(Object.values(c.used).reduce((a, b) => a + b, 0))}</td><td colspan="${vireo ? 3 : 2}">needed ${fmt(c.base)} g oil</td></tr>`;
   if (c.shortD > 0.5) flags.unshift(["b", `Not enough ${LINES[P.line].hte ? "distillate" : "oil"} selected — short ${fmt(c.shortD)} g.`]);
   if (c.shortH > 0.5) flags.unshift(["b", `Not enough HTE selected — short ${fmt(c.shortH)} g.`]);
   if (LINES[P.line].hte) {
     flags.unshift([c.why && !c.why.startsWith("distillate alone") ? "w" : "g", `Base split: ${fmt(c.needD)} g distillate + ${fmt(c.needH)} g HTE (${(c.h * 100).toFixed(1)}% HTE). Est. ${c.estThc != null ? c.estThc.toFixed(1) : "?"}% Total THC after terps (target ${P.jbt}%).` + (c.why ? " " + c.why : "")]);
   } else if (c.estThc != null) flags.push(["g", `Est. ${c.estThc.toFixed(1)}% Total THC after ${P.terp}% terps (from package tests).`]);
+  if (vireo) { const pre = Object.entries(c.used).filter(([l]) => (P.oilSrc[l]?.kind || "prepay") === "prepay"); const g = pre.reduce((s, [, v]) => s + v, 0);
+    if (g) flags.push(["g", `This plan puts ${fmt(g)} g of N1 oil toward Vireo's 300kg prepay (${pre.map(([l, v]) => `${shortTag(l, P.mkt)} ${fmt(v)} g`).join(", ")}). The rest of each package stays N1's.`]); }
+  for (const l of Object.keys(P.oilCap)) if (P.oilSel[l] && c.rows[l] && P.oilCap[l] > c.rows[l].g) flags.push(["w", `${shortTag(l, P.mkt)}: use-up-to ${fmt(P.oilCap[l])} g is more than the ${fmt(c.rows[l].g)} g on hand.`]);
   if (vireo) for (const l of Object.keys(P.oilSel)) if (P.oilSel[l] && (P.oilSrc[l]?.kind || "prepay") === "third" && !(P.oilSrc[l]?.name ?? rows[l]?.shipper)) flags.push(["b", `${shortTag(l, P.mkt)}: enter the 3rd party's name.`]);
   $("oilflags").innerHTML = flags.map(([k, m]) => `<div class="${k}">${esc(m)}</div>`).join("");
   const mv = (l, d) => { const i = P.oilOrder.indexOf(l), j = i + d; if (j < 0 || j >= P.oilOrder.length) return; [P.oilOrder[i], P.oilOrder[j]] = [P.oilOrder[j], P.oilOrder[i]]; drawOil(); };
   document.querySelectorAll("[data-sel]").forEach(x => x.onchange = () => { P.oilSel[x.dataset.sel] = x.checked; drawOil(); });
   document.querySelectorAll("[data-ack]").forEach(x => x.onchange = () => { P.oilAck[x.dataset.ack] = x.checked; drawOil(); });
+  document.querySelectorAll("[data-cap]").forEach(x => x.onchange = () => { const v = +x.value.replace(/[,g\s]/g, "") || 0; if (v > 0) P.oilCap[x.dataset.cap] = v; else delete P.oilCap[x.dataset.cap]; setTimeout(drawOil, 0); });
   document.querySelectorAll("[data-up]").forEach(x => x.onclick = () => mv(x.dataset.up, -1));
   document.querySelectorAll("[data-dn]").forEach(x => x.onclick = () => mv(x.dataset.dn, 1));
   document.querySelectorAll("[data-src]").forEach(x => x.onchange = () => { const l = x.dataset.src; P.oilSrc[l] = { kind: x.value, name: P.oilSrc[l]?.name ?? rows[l].shipper ?? "" }; drawOil(); });
@@ -721,7 +728,7 @@ function buildSheet(final) {
   const jars = []; buckets.forEach(b => b.jars.forEach(j => { const bt = bs.find(x => x.key === j.batch); jars.push({ ...j, bt, bucket: b.no, lbl: `${esc(skuTitle(bt))} · ${esc(bt.short)} · ${batchLabel(bt)} · ${j.i} of ${j.n} · ${g0(j.g)}` }); }));
   const pullTot = {}; buckets.forEach(b => b.pull.forEach(p => pullTot[p.label] = (pullTot[p.label] || 0) + p.g));
   const terpRows = {}; buckets.forEach(b => { const t = byId[P.terpPick[b.flavor]]; const k = t ? t.name : b.flavor; terpRows[k] = (terpRows[k] || 0) + b.terp; });
-  const srcTxt = l => { if (!vireo) return "N1 bulk"; const s = P.oilSrc[l] || { kind: "prepay" }; return s.kind === "third" ? `3rd party: ${esc(s.name || "?")}` : "Next1 · Vireo prepay"; };
+  const srcTxt = l => { if (!vireo) return "N1 bulk"; const s = P.oilSrc[l] || { kind: "prepay" }; return s.kind === "third" ? `3rd party: ${esc(s.name || "?")}` : "Vireo 300kg prepay (N1 oil)"; };
   const who = esc(D.user?.email || "");
   const prep = `${esc(P.title)} · mix date ${niceDate(P.date)} · plan #${P.id ?? "–"} · prepared by ${who}`;
   const draft = final ? [] : [B(`<div class="draft">Draft · METRC tags or sample units not finished</div>`)];
@@ -744,7 +751,7 @@ function buildSheet(final) {
       <li>Enter the actuals in the batch log, verify each batch, then publish to the N1 app and push to METRC under your login. <i>(Batch log comes in the next version.)</i></li>
       <li>Make the test-sample package for each batch (sample units below) and send it to the lab.</li></ol>`),
     T(H2("3 · Oil and terps for this plan"), ["Source tag", "Item", "Source", "THC %", "Test", "Use", "Left"],
-      Object.entries(pullTot).map(([l, g]) => { const r = c.rows[l]; return `<tr><td><b>${shortTag(l, P.mkt)}</b><br><span class="mono">${esc(l)}</span></td><td>${esc(r.item)}</td><td>${srcTxt(l)}</td><td class="n">${r.potency?.thc ?? "–"}</td><td>${esc(r.hold ? "On hold" : (r.lab || "").replace(/([a-z])([A-Z])/g, "$1 $2"))}${P.oilAck[l] ? " · used anyway" : ""}</td><td class="n">${g0(g)}</td><td class="n">${g0(r.g - g)}</td></tr>`; })
+      Object.entries(pullTot).map(([l, g]) => { const r = c.rows[l]; return `<tr><td><b>${shortTag(l, P.mkt)}</b><br><span class="mono">${esc(l)}</span></td><td>${esc(r.item)}${r.note ? `<br><span class="sm">METRC note: ${esc(r.note)}</span>` : ""}${P.oilCap[l] ? `<br><span class="sm">Capped at ${g0(P.oilCap[l])}</span>` : ""}</td><td>${srcTxt(l)}</td><td class="n">${r.potency?.thc ?? "–"}</td><td>${esc(r.hold ? "On hold" : (r.lab || "").replace(/([a-z])([A-Z])/g, "$1 $2"))}${P.oilAck[l] ? " · used anyway" : ""}</td><td class="n">${g0(g)}</td><td class="n">${g0(r.g - g)}</td></tr>`; })
         .concat(Object.entries(terpRows).map(([n, g]) => `<tr><td>Terps</td><td>${esc(n)}</td><td>N1 app input</td><td></td><td></td><td class="n">${g0(g)}</td><td></td></tr>`))
         .concat([`<tr class="tot"><td colspan="5">Total finished oil</td><td class="n">${g0(c.total)}</td><td></td></tr>`]), { right: [3, 5, 6] }),
     T(H2("4 · Batches, PB numbers and samples"), ["Batch", "SKU", "PB", "Expires", "Units", "Sample units", "Oil"],
