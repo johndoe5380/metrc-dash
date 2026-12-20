@@ -94,7 +94,7 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
 .prbar{position:sticky;top:0;z-index:5}
 @media print{
   @page{size:letter;margin:0}
-  body{background:#fff;margin:0}header,main>*:not(#sheet){display:none!important}#sheet{display:block!important}#sheet .noprint{display:none!important}
+  body{background:#fff;margin:0}header,main>*:not(#sheet){display:none!important}#c5{display:none!important}#sheet{display:block!important}#sheet .noprint{display:none!important}
   main{max-width:none;padding:0}.pgs{display:block;padding:0}.pg{box-shadow:none;break-after:page;margin:0}
   body[data-print=CR] .pg[data-grp=MX],body[data-print=MX] .pg[data-grp=CR]{display:none}
 }
@@ -164,6 +164,12 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
 </section>
 
 <section id="sheet"></section>
+
+<!-- 5. batch log -->
+<section class="card step" id="c5">
+  <h2>5 · Batch log · verify, publish to N1 app, push to METRC <small>after mixing — enter the actuals from the batch sheets</small></h2>
+  <div id="logtop"></div><div id="logs" style="margin-top:10px"></div>
+</section>
 </main>
 
 <script>
@@ -296,7 +302,7 @@ if (typeof module !== "undefined") module.exports = { tableLines, parseOrder, sp
 const $ = id => document.getElementById(id), esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const SB = "https://cstqopdbobfcbmphaijl.supabase.co", ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNzdHFvcGRib2JmY2JtcGhhaWpsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1Mjc1ODQsImV4cCI6MjEwODEwMzU4NH0._NW7IvBHx1muA32MfC-5uE5aYU1BOvxWb6EfQiVuvlk";
 const N1URL = "https://bmfqkqclvqvfzzciczgm.supabase.co", N1KEY = "sb_publishable_ulisDGowLRiuy8YtDH3WsQ_PI5b84Ed";
-const n1 = supabase.createClient(N1URL, N1KEY);
+const n1 = supabase.createClient(N1URL, N1KEY, { global: { fetch: (u, o = {}) => { if (typeof MOVE === "string" && MOVE) { o.headers = new Headers(o.headers || {}); o.headers.set("x-movement-ctx", MOVE); } return fetch(u, o); } } });
 const LIC = { R: "404R-00220", M: "404-00561" };
 function code() { let c = null; try { c = localStorage.getItem("metrc_code"); } catch (e) {} if (!c) { c = (prompt("METRC Command passcode") || "").trim(); try { localStorage.setItem("metrc_code", c); } catch (e) {} } return c; }
 async function api(cmd, args = {}) {
@@ -340,7 +346,7 @@ async function loadN1() {
     q(n1.from("input_materials").select("id,name,product_name,product_form,on_hand,unit,ratio,material_type,is_archived").ilike("material_type", "%terp%")),
     q(n1.from("vape_inventory").select("form,name,run_batch_number,metrc_number,created_at").order("created_at", { ascending: false }).limit(4000)),
     q(n1.from("concentrate_inventory").select("name,form,metrc_number,weight_available,status,med_rec,is_archived").eq("unit_size", "Bulk")),
-    q(n1.from("input_materials").select("id,name,metrc_number,on_hand,purchaser,material_type,is_archived").ilike("material_type", "%distill%"))
+    q(n1.from("input_materials").select("id,name,metrc_number,on_hand,purchaser,vendor,received_amounts,material_type,is_archived").ilike("material_type", "%distill%"))
   ]);
   D.terps = D.terps.filter(t => !t.is_archived);
 }
@@ -520,6 +526,7 @@ function drawOil() {
   if (LINES[P.line].hte) {
     flags.unshift([c.why && !c.why.startsWith("distillate alone") ? "w" : "g", `Base split: ${fmt(c.needD)} g distillate + ${fmt(c.needH)} g HTE (${(c.h * 100).toFixed(1)}% HTE). Est. ${c.estThc != null ? c.estThc.toFixed(1) : "?"}% Total THC after terps (target ${P.jbt}%).` + (c.why ? " " + c.why : "")]);
   } else if (c.estThc != null) flags.push(["g", `Est. ${c.estThc.toFixed(1)}% Total THC after ${P.terp}% terps (from package tests).`]);
+  if (vireo && prepayDrawn() != null) flags.push(["g", `Vireo 300kg prepay so far: ${fmt(prepayDrawn())} g drawn of 300,000 g (${fmt(300000 - prepayDrawn())} g left), from the N1 app's prepay input.`]);
   if (vireo) { const pre = Object.entries(c.used).filter(([l]) => (P.oilSrc[l]?.kind || "prepay") === "prepay"); const g = pre.reduce((s, [, v]) => s + v, 0);
     if (g) flags.push(["g", `This plan puts ${fmt(g)} g of N1 oil toward Vireo's 300kg prepay (${pre.map(([l, v]) => `${shortTag(l, P.mkt)} ${fmt(v)} g`).join(", ")}). The rest of each package stays N1's.`]); }
   for (const l of Object.keys(P.oilCap)) if (P.oilSel[l] && c.rows[l] && P.oilCap[l] > c.rows[l].g) flags.push(["w", `${shortTag(l, P.mkt)}: use-up-to ${fmt(P.oilCap[l])} g is more than the ${fmt(c.rows[l].g)} g on hand.`]);
@@ -829,9 +836,225 @@ function buildSheet(final) {
      ${final ? "" : `<span class="err">Draft · finish tags and sample units first</span>`}<span class="muted">Choose "Save as PDF" in the print dialog to keep a copy.</span></div>
      <div class="pgs">${paginate([A, C, M])}</div>`;
   $("sheet").style.display = "block"; $("sheet").scrollIntoView({ behavior: "smooth" });
+  drawLog().catch(e => console.error(e));
   document.querySelectorAll("[data-pr]").forEach(btn => btn.onclick = () => { document.body.dataset.print = btn.dataset.pr; window.print(); });
 }
 window.addEventListener("afterprint", () => { delete document.body.dataset.print; });
+
+/* ===================== 5 · batch log: verify, publish to N1 app, push to METRC ===================== */
+const LOGV = 1;
+function isoPlus(d, yrs) { const x = new Date(d + "T12:00:00"); x.setFullYear(x.getFullYear() + yrs); return x.toISOString().slice(0, 10); }
+function mdy(iso) { const [y, m, d] = iso.split("-"); return `${m}/${d}/${y.slice(2)}`; }
+async function n1Token() { const { data } = await n1.auth.getSession(); return data.session?.access_token; }
+async function metrcFn(body) {
+  const r = await fetch(`${N1URL}/functions/v1/metrc-packages`, { method: "POST", headers: { apikey: N1KEY, Authorization: "Bearer " + await n1Token(), "content-type": "application/json" }, body: JSON.stringify(body) });
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 300) }; }
+  if (!r.ok && !j.error) j.error = `HTTP ${r.status}`;
+  return j;
+}
+function guessItem(items, b) {
+  const p = plainName(b.flavor).replace(/[^a-z0-9 ]/g, ""), size = b.short === "510" ? "510" : b.short.split(" ")[0];
+  const fits = items.filter(i => { const n = i.item.toLowerCase().replace(/[^a-z0-9 ]/g, ""); return n.includes(p) && (size === "510" ? n.includes("510") : n.includes(size.toLowerCase())); });
+  return (fits[0] || {}).item || "";
+}
+/* default log entries from the plan (planned numbers; you overwrite with the mixer's actuals) */
+function logInit() {
+  const { bs, buckets, c } = plan4(), BI = batchInputs(bs, buckets), L = LINES[P.line];
+  P.log = P.log || { test: true, batches: {} };
+  for (const b of bs) {
+    const x = BI[b.key], cur = P.log.batches[b.key];
+    if (cur) continue;
+    P.log.batches[b.key] = {
+      units: b.units, actualDate: P.date, exp: isoPlus(P.date, L.expYears), location: "Inventory", item: "", note: `Mixing plan #${P.id ?? ""}`,
+      oil: Object.fromEntries(Object.entries(x.oil).map(([l, g]) => [l, Math.round(g)])), terp: Math.round(x.terp),
+      sampleTag: "", verified: false, preview: null, n1: null, metrc: null
+    };
+  }
+}
+async function drawLog() {
+  logInit();
+  const { bs } = plan4(), L = LINES[P.line], vireo = L.owner === "vireo", lic = LIC[P.mkt];
+  let items = []; try { items = await api("items", { license: lic }); } catch (e) {}
+  const opts = items.map(i => i.item);
+  $("c5").classList.add("on");
+  $("logtop").innerHTML = `<label class="row" style="margin:0"><input type="checkbox" id="testmode" ${P.log.test ? "checked" : ""} style="width:auto"> <b>Test mode</b> — METRC is only <i>previewed</i> (checked and shown, never sent). N1 app writes are recorded so they can be rolled back.</label>`;
+  $("testmode").onchange = () => { if (!$("testmode").checked && !confirm("Turn test mode off? Push to METRC will then create real METRC packages under your login.")) { $("testmode").checked = true; return; } P.log.test = $("testmode").checked; drawLog(); };
+  $("logs").innerHTML = bs.map(b => {
+    const e = P.log.batches[b.key]; if (!e.item) e.item = guessItem(items, b);
+    const n1s = e.n1 ? (e.n1.rolledBack ? `<span class="tag info">N1 app: rolled back</span>` : `<span class="tag ok">N1 app: written${e.n1.test ? " (test)" : ""}</span>`) : `<span class="tag warn">N1 app: not written</span>`;
+    const ms = e.metrc ? `<span class="tag ok">METRC: created</span>` : e.preview ? (e.preview.ok ? `<span class="tag ok">METRC preview: OK</span>` : `<span class="tag bad">METRC preview: ${e.preview.problems?.length || 0} problem(s)</span>`) : `<span class="tag warn">METRC: not checked</span>`;
+    return `<div class="card" style="border-left:4px solid #0B8EC0" data-log="${esc(b.key)}">
+      <div class="row"><b>${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)}</b><span class="muted">PB ${esc(P.pbs[b.key])} · ${esc(P.tags[b.key] || "no tag")}</span><span style="margin-left:auto">${n1s} ${ms}</span></div>
+      <div class="grid" style="margin-top:8px">
+        <div class="w2"><label>METRC item</label><select data-f="item" style="${e.item ? "" : "border-color:#E0457B"}"><option value="" ${e.item ? "" : "selected"}>— pick the METRC item —</option>${(opts.includes(e.item) || !e.item ? opts : [e.item, ...opts]).map(o => `<option ${o === e.item ? "selected" : ""}>${esc(o)}</option>`).join("")}<option value="__other">Type another item name…</option></select></div>
+        <div><label>Units (each)</label><input data-f="units" value="${e.units}"></div>
+        <div><label>Sample units · sample tag</label><div class="row" style="flex-wrap:nowrap"><input class="xs" value="${P.samples[b.key] ?? ""}" disabled><input data-f="sampleTag" value="${esc(e.sampleTag)}" placeholder="last 5 / full"></div></div>
+        <div><label>Actual (mix) date</label><input type="date" data-f="actualDate" value="${e.actualDate}"></div>
+        <div><label>Expiration date</label><input type="date" data-f="exp" value="${e.exp}"></div>
+        <div><label>Location</label><input data-f="location" value="${esc(e.location)}"></div>
+        <div><label>Note on METRC package</label><input data-f="note" value="${esc(e.note)}"></div>
+      </div>
+      <table style="margin-top:8px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from batch sheet)</th></tr>
+        ${Object.entries(e.oil).map(([l, g]) => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(plan4().c.used[l] != null ? batchInputs(plan4().bs, plan4().buckets)[b.key].oil[l] : g)}</td><td class="n"><input class="xs" style="width:90px" data-oil="${l}" value="${g}"></td></tr>`).join("")}
+        <tr><td>Terpenes</td><td>${esc(D.terps.find(t => t.id === P.terpPick[b.flavor])?.name || "?")}</td><td class="n">${fmt(batchInputs(plan4().bs, plan4().buckets)[b.key].terp)}</td><td class="n"><input class="xs" style="width:90px" data-f="terp" value="${e.terp}"></td></tr></table>
+      <div class="row" style="margin-top:8px">
+        <label style="margin:0" class="row"><input type="checkbox" data-f="verified" ${e.verified ? "checked" : ""} style="width:auto"> I checked these against the batch sheet</label>
+        <button class="sec mini" data-act="preview">Check with METRC (preview)</button>
+        <button class="mini" data-act="n1" ${e.verified && !(e.n1 && !e.n1.rolledBack) ? "" : "disabled"}>Publish to N1 app</button>
+        ${e.n1 && !e.n1.rolledBack ? `<button class="sec mini" data-act="undo">Roll back N1 app</button>` : ""}
+        <button class="mini" data-act="metrc" ${!P.log.test && e.verified && e.preview?.ok && !e.metrc ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : ""}">Push to METRC</button>
+      </div>
+      <div data-out style="margin-top:6px">${logOut(e)}</div></div>`;
+  }).join("");
+  document.querySelectorAll("[data-log]").forEach(card => {
+    const k = card.dataset.log, e = P.log.batches[k];
+    card.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => {
+      const f = inp.dataset.f;
+      if (f === "item" && inp.value === "__other") { const v = (prompt("Exact METRC item name") || "").trim(); e.item = v; e.preview = null; saveSoon(); drawLog(); return; }
+      e[f] = inp.type === "checkbox" ? inp.checked : (f === "units" || f === "terp") ? +String(inp.value).replace(/,/g, "") || 0 : inp.value.trim();
+      if (f !== "verified") e.preview = null; saveSoon(); drawLog(); });
+    card.querySelectorAll("[data-oil]").forEach(inp => inp.onchange = () => { e.oil[inp.dataset.oil] = +String(inp.value).replace(/,/g, "") || 0; e.preview = null; saveSoon(); drawLog(); });
+    card.querySelectorAll("[data-act]").forEach(btn => btn.onclick = () => logAction(k, btn.dataset.act, btn));
+  });
+}
+function logOut(e) {
+  const parts = [];
+  if (e.preview) parts.push(e.preview.error ? `<div class="flags"><div class="b">${esc(e.preview.error)}</div></div>`
+    : `<div class="flags">${e.preview.ok ? `<div class="g">METRC preview passed every check the app can run (${esc(e.preview.environment || "")}, ${esc(e.preview.license_number || "")}). Nothing was sent.</div>` : (e.preview.problems || []).map(p => `<div class="b">${esc(p.field)}: ${esc(p.message)}</div>`).join("")}</div>
+       <details><summary class="muted">Payload METRC would receive</summary><pre style="font-size:11px;white-space:pre-wrap">${esc(JSON.stringify(e.preview.payload, null, 1))}</pre></details>`);
+  if (e.n1) parts.push(`<details ${e.n1.rolledBack ? "" : "open"}><summary class="muted">N1 app changes (${e.n1.ops.length})${e.n1.rolledBack ? " — rolled back " + new Date(e.n1.rolledBack).toLocaleString() : ""}</summary><ul style="margin:4px 0;font-size:12px">${e.n1.ops.map(o => `<li>${esc(o.desc)}</li>`).join("")}</ul></details>`);
+  if (e.metrc) parts.push(`<div class="flags"><div class="g">METRC: ${esc(JSON.stringify(e.metrc).slice(0, 300))}</div></div>`);
+  return parts.join("");
+}
+let _sv = null; function saveSoon() { clearTimeout(_sv); _sv = setTimeout(() => savePlan().catch(() => {}), 800); }
+
+function metrcOutput(b, e) {
+  return { tag: P.tags[b.key], item: e.item, use_same_item: false, quantity: e.units, unit_of_measure: "Each", location: e.location,
+    actual_date: e.actualDate, expiration_date: e.exp, note: e.note || null, is_production_batch: true, production_batch_number: P.pbs[b.key],
+    ingredients: Object.entries(e.oil).filter(([, g]) => g > 0).map(([l, g]) => ({ package_label: l, quantity: g, unit_of_measure: "Grams" })) };
+}
+async function logAction(k, act, btn) {
+  const b = batches().find(x => x.key === k), e = P.log.batches[k], market = P.mkt === "R" ? "rec" : "med";
+  btn.disabled = true;
+  try {
+    if (act === "preview") {
+      if (!P.tags[k] || P.tags[k].length !== 24) throw new Error("Set and check the full METRC tag in step 4 first.");
+      if (!e.item) throw new Error("Pick the METRC item first.");
+      e.preview = await metrcFn({ action: "preview", market, kind: "package", outputs: [metrcOutput(b, e)] });
+    } else if (act === "n1") {
+      if (!confirm(`Write ${b.name} ${b.short} to the N1 app now?${P.log.test ? "\n\nTest mode: every change is recorded so you can roll it back." : ""}`)) return;
+      e.n1 = await n1Publish(b, e); e.n1.test = P.log.test;
+    } else if (act === "undo") {
+      if (!confirm("Undo every N1 app change this batch made?")) return;
+      await n1Rollback(e.n1); e.n1.rolledBack = Date.now();
+    } else if (act === "metrc") {
+      if (P.log.test) throw new Error("Test mode is on.");
+      if (!confirm(`Create METRC package ${P.tags[k]} (${e.item}, ${e.units} each) from ${Object.keys(e.oil).length} source package(s)?\n\nThis is real and goes out under your METRC login.`)) return;
+      const r = await metrcFn({ action: "create", market, kind: "package", outputs: [metrcOutput(b, e)], client_request_id: crypto.randomUUID() });
+      if (r.error || r.ok === false) { e.preview = { ok: false, problems: r.problems || [{ field: "METRC", message: r.message || r.error }] }; }
+      else e.metrc = r;
+    }
+    await savePlan();
+  } catch (err) { alert(err.message); }
+  finally { drawLog(); }
+}
+
+/* ---------- N1 app writes, each one recorded so it can be undone exactly ----------
+   Model (matches how the app already tracks oil):
+   - Vireo prepay: one input row (vendor "Next1 (Vireo Prepaid)"). N1 oil put toward the 300kg is added to its
+     received_amounts; each batch links to it through vape_oil_sources; the app derives on_hand from those.
+   - 3rd-party Vireo oil: its own distillate input row (received = package grams), linked the same way.
+   - N1 bulk distillate (concentrate_inventory): weight_available goes down by the grams used.
+   - Terps (input_materials, not an oil type): on_hand goes down by the grams used.                      */
+let MOVE = null;                                        // x-movement-ctx reason for the inventory ledger
+async function withMove(reason, fn) { MOVE = JSON.stringify({ reason, source: "mixing_tool", plan: P.id }); try { return await fn(); } finally { MOVE = null; } }
+function prepayRow() { return D.vin.find(v => !v.is_archived && /vireo prepaid/i.test(v.vendor || "")); }
+function prepayDrawn() { const r = prepayRow(); return r ? String(r.received_amounts || "").split(",").map(s => parseFloat(s)).filter(v => v > 0).reduce((a, b) => a + b, 0) : null; }
+
+async function n1Publish(b, e) {
+  const ops = [], vireo = LINES[P.line].owner === "vireo", uid = D.user?.id, mk = P.mkt;
+  const rec = o => (ops.push(o), o);
+  const get = async (table, id, cols) => { const { data, error } = await n1.from(table).select(cols).eq("id", id).single(); if (error) throw new Error(`${table}: ${error.message}`); return data; };
+  const setField = async (table, id, field, before, after, desc, reason) => {
+    const patch = { [field]: after }; let ub;
+    if (table === "input_materials") { ub = (await get(table, id, "id,updated_by")).updated_by ?? null; patch.updated_by = uid; }
+    const { error } = await withMove(reason, () => n1.from(table).update(patch).eq("id", id)); if (error) throw new Error(`${table}: ${error.message}`);
+    rec({ kind: "update", table, id, field, before, after, desc, ...(table === "input_materials" ? { ubBefore: ub } : {}) });
+  };
+  const addNum = async (table, id, field, delta, desc, reason) => {
+    const row = await get(table, id, `id,${field}`); const before = +row[field] || 0, after = Math.round((before + delta) * 100) / 100;
+    await setField(table, id, field, before, after, `${desc}: ${fmt(before)} → ${fmt(after)}`, reason);
+  };
+  const ins = async (table, row, desc, reason) => {
+    const { data, error } = await withMove(reason, () => n1.from(table).insert(row).select("id").single()); if (error) throw new Error(`${table}: ${error.message}`);
+    rec({ kind: "insert", table, id: data.id, desc }); return data.id;
+  };
+  const srcRows = [];
+  try {
+    for (const [l, g0_] of Object.entries(e.oil)) {
+      const g = +g0_ || 0; if (!(g > 0)) continue;
+      const r = P.oil.find(o => o.label === l) || {}, short = shortTag(l, mk), src = P.oilSrc[l] || { kind: "prepay" };
+      const concId = async () => {
+        const { data } = await n1.from("concentrate_inventory").select("id").eq("metrc_number", short).eq("is_archived", false).limit(1);
+        if (data?.[0]) return data[0].id;
+        return ins("concentrate_inventory", { name: "Bulk Distillate- N1", form: "Distillate", metrc_number: short, weight_available: Math.round(r.g || g), status: "Ready to Ship", market: "Wholesale", med_rec: mk === "R" ? "Rec" : "Med", unit_size: "Bulk", run_batch_number: r.batch || "", batch_notes: `Added by Mixing Tool plan #${P.id}` }, `Added N1 bulk distillate ${short} (${fmt(r.g || g)} g on hand in METRC)`, "opening_balance");
+      };
+      if (!vireo) { await addNum("concentrate_inventory", await concId(), "weight_available", -g, `N1 bulk distillate ${short}`, "production_consumption"); continue; }
+      if (src.kind === "prepay") {
+        await addNum("concentrate_inventory", await concId(), "weight_available", -g, `N1 bulk distillate ${short} (put toward Vireo prepay)`, "production_consumption");
+        const pr = prepayRow(); if (!pr) throw new Error("Can't find the Vireo prepay input row (vendor 'Next1 (Vireo Prepaid)').");
+        const cur = await get("input_materials", pr.id, "id,received_amounts,notes");
+        const beforeRA = cur.received_amounts || "", afterRA = (beforeRA ? beforeRA + ", " : "") + Math.round(g);
+        await setField("input_materials", pr.id, "received_amounts", beforeRA, afterRA, `Vireo prepay received amounts: + ${fmt(g)} g from N1 ${short}`, "receipt");
+        const beforeN = cur.notes || "", afterN = beforeN + ` | ${mdy(e.actualDate)} draw: ${fmt(g)} g into ${P.pbs[b.key]} from N1 METRC package ${l}. Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}.`;
+        await setField("input_materials", pr.id, "notes", beforeN, afterN, "Vireo prepay notes: draw line added", "adjustment");
+        srcRows.push({ oil_material_id: pr.id, oil_producer: "Next1 (Vireo Prepaid)", amount: Math.round(g) });
+      } else {
+        const name = src.name || r.shipper || "3rd party";
+        const { data: ex } = await n1.from("input_materials").select("id").eq("metrc_number", short).eq("is_archived", false).ilike("material_type", "distillate").limit(1);
+        const id = ex?.[0]?.id || await ins("input_materials", { name: "Bulk Distillate", material_type: "distillate", unit: "g", received_amounts: String(Math.round(r.g || g)), purchaser: "Vireo", vendor: name, metrc_number: short, notes: `${name} oil bought by Vireo, METRC ${l}. Added by Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}.`, updated_by: uid }, `Added Vireo input ${short} from ${name} (${fmt(r.g || g)} g received)`, "receipt");
+        srcRows.push({ oil_material_id: id, oil_producer: name, amount: Math.round(g) });
+      }
+    }
+    const terpId = P.terpPick[b.flavor];
+    if (terpId && e.terp > 0) await addNum("input_materials", terpId, "on_hand", -e.terp, `Terps ${D.terps.find(t => t.id === terpId)?.name}`, "production_consumption");
+    const { data: tpl } = await n1.from("vape_inventory").select("sku,price,opc,indica_sativa_hybrid,client,market,hardware_purchaser,terp_purchaser,oil_purchaser").eq("form", b.form).eq("name", b.name).order("created_at", { ascending: false }).limit(1);
+    const t = tpl?.[0] || {}, sample = +P.samples[b.key] || 0, oilG = Object.values(e.oil).reduce((s, g) => s + (+g || 0), 0);
+    const vapeId = await ins("vape_inventory", {
+      name: b.name, form: b.form, metrc_number: batchLabel(b), run_batch_number: P.pbs[b.key], med_rec: mk === "R" ? "Rec" : "Med",
+      client: t.client || "Next1", market: t.market || "Wholesale", status: "Batched", unit_size: String(b.fill),
+      initial_amount: e.units, amount_in_jars_still: e.units - sample, amount_grammed_not_rts: 0, amount_rts_in_inventory: 0,
+      prod_date: mdy(e.actualDate), expiration_date: mdy(e.exp), waiting_for_test_results: true, metrc_test_sample: e.sampleTag ? shortTag(e.sampleTag, mk) : "",
+      distillate_used: Math.round(oilG), terp_used: Math.round(e.terp), terp_material_id: terpId || null,
+      oil_material_id: srcRows[0]?.oil_material_id || null, oil_purchaser: vireo ? "Vireo" : (t.oil_purchaser || ""),
+      oil_producer: vireo ? [...new Set(srcRows.map(s => s.oil_producer))].join(", ") : "",
+      terp_purchaser: t.terp_purchaser || (vireo ? "Vireo" : ""), hardware_purchaser: t.hardware_purchaser || (vireo ? "Vireo" : ""),
+      sku: t.sku || null, price: t.price ?? null, opc: t.opc || "", indica_sativa_hybrid: t.indica_sativa_hybrid || "",
+      batch_notes: `Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}`
+    }, `Added batch ${batchLabel(b)} ${b.name} (${b.form}), ${fmt(e.units)} units incl. ${sample} sample, PB ${P.pbs[b.key]}`, "production_output");
+    for (const [i, s] of srcRows.entries()) await ins("vape_oil_sources", { vape_id: vapeId, ...s, sort_order: i }, `Linked ${fmt(s.amount)} g of ${s.oil_producer} oil to ${batchLabel(b)}`, "production_consumption");
+  } catch (err) {
+    try { await n1Rollback({ ops }); } catch (x) {}
+    throw new Error(`N1 app write stopped and everything it had written was undone: ${err.message}`);
+  }
+  await loadN1();
+  return { ops, at: Date.now() };
+}
+async function n1Rollback(n1rec) {
+  const problems = [];
+  await withMove("reversal", async () => {
+    for (const o of [...n1rec.ops].reverse()) {
+      if (o.kind === "insert") { const { error } = await n1.from(o.table).delete().eq("id", o.id); if (error) problems.push(`${o.table} delete: ${error.message}`); continue; }
+      const { data } = await n1.from(o.table).select(`id,${o.field}`).eq("id", o.id).single();
+      const now = data?.[o.field]; const same = typeof o.after === "number" ? Math.abs((+now || 0) - o.after) < 0.001 : String(now ?? "") === String(o.after ?? "");
+      if (!same) problems.push(`${o.desc} — changed by someone else since (now ${String(now).slice(0, 60)}); restored to the value before the test anyway`);
+      const restore = { [o.field]: o.before }; if ("ubBefore" in o) restore.updated_by = o.ubBefore;
+      const { error } = await n1.from(o.table).update(restore).eq("id", o.id); if (error) problems.push(`${o.table} restore: ${error.message}`);
+    }
+  });
+  await loadN1();
+  if (problems.length) alert("Rolled back, with notes:\n" + problems.join("\n"));
+}
 
 boot().catch(e => alert(e.message));
 </script>
