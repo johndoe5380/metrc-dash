@@ -130,6 +130,7 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
   <div class="scroll" style="margin-top:10px"><table id="grid"></table></div>
   <div class="row" style="margin-top:8px"><input id="newflav" placeholder="Add a flavor not listed (exact app name, e.g. Yuzu - S)" style="max-width:380px"><button class="sec mini" id="baddf">Add flavor</button>
     <span class="muted" style="margin-left:auto">Terps <input id="terppct" class="xs" value="6">% of finished oil</span></div>
+  <div id="losshist" class="muted" style="margin-top:4px"></div>
   <div class="muted" style="margin-top:4px">Oil buffer = extra oil pulled and mixed for jar-side loss and overfill. Units, METRC quantities and labels stay at the order; jar weights include it. Defaults from past batches: 4G AIO 3%, everything else 2%.</div>
   <div class="row" style="margin-top:10px"><button id="b1">Next: check terps →</button></div>
 </section>
@@ -415,8 +416,13 @@ async function listPlans() {
   let rows = []; try { rows = await api("plans"); } catch (e) { $("plans").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   $("plans").innerHTML = rows.length ? `<table><tr><th>Plan</th><th>Line</th><th>Status</th><th>By</th><th>Updated</th><th class="n">Tags</th><th></th></tr>` +
     rows.map(r => `<tr><td>${esc(r.title || "(untitled)")}</td><td>${esc(LINES[r.line]?.name || r.line)}</td><td><span class="tag info">${esc(r.status)}</span></td><td>${esc(r.created_by || "")}</td><td>${new Date(r.updated_at).toLocaleString()}</td><td class="n">${r.ntags}</td>
-      <td><button class="sec mini" data-open="${r.id}">Open</button></td></tr>`).join("") + `</table>` : `<span class="muted">No saved plans yet — click New plan.</span>`;
+      <td><button class="sec mini" data-open="${r.id}">Open</button> ${r.has_log ? `<button class="mini" data-openlog="${r.id}">Batch log</button>` : ""}</td></tr>`).join("") + `</table>` : `<span class="muted">No saved plans yet — click New plan.</span>`;
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => { const r = await api("plan_get", { id: +b.dataset.open }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status }); startPlan(p); });
+  document.querySelectorAll("[data-openlog]").forEach(b => b.onclick = async () => {
+    const r = await api("plan_get", { id: +b.dataset.openlog }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status });
+    startPlan(p); P.oil = (P.oilRows || []).slice();                      // the oil as planned, not today's on-hand
+    ["c2", "c3", "c4"].forEach(i => $(i).classList.add("on")); drawTerps(); drawOil(); drawBatches();
+    await drawLog(); $("c5").scrollIntoView({ behavior: "smooth" }); });
 }
 
 /* ---------- step 1: order ---------- */
@@ -436,7 +442,13 @@ $("line").onchange = () => { P.line = $("line").value; P.flavors = defaultFlavor
 ["mkt", "mdate", "ptitle", "terppct", "jbt"].forEach(id => $(id).addEventListener("change", () => {
   P.mkt = $("mkt").value; P.date = $("mdate").value; P.title = $("ptitle").value; P.terp = +$("terppct").value || 0; P.jbt = +$("jbt").value || 75;
 }));
+async function drawLossHist() {
+  try { const rows = await api("loss"); const forms = LINES[P.line].forms.map(f => f.form), mine = rows.filter(r => forms.includes(r.form));
+    $("losshist").innerHTML = mine.length ? "<b>Measured loss after filling:</b> " + mine.map(r => `${esc(LINES[P.line].forms.find(f => f.form === r.form).short)} ${r.avg_pct}% avg (max ${r.max_pct}%, ${r.n} batch${r.n > 1 ? "es" : ""})`).join(" · ") : "";
+  } catch (e) {}
+}
 function drawGrid() {
+  drawLossHist();
   const L = LINES[P.line];
   $("grid").innerHTML = `<tr><th>Flavor</th>${L.forms.map(f => `<th class="n">${esc(f.short)} units</th>`).join("")}<th class="n">Oil g incl. buffer</th></tr>` +
     `<tr style="background:#F4F4F7"><td><b>Oil buffer %</b></td>${L.forms.map((f, i) => `<td class="n"><input class="xs" data-buf="${i}" value="${bufPct(i)}"></td>`).join("")}<td></td></tr>` +
@@ -906,8 +918,8 @@ function buildSheet(final) {
         <tr class="tot tall"><td colspan="3">Total</td><td class="n">${g0(b.g)}</td><td class="w"></td><td></td></tr></tbody></table>
       ${H2("Sample and entry")}<table>${thead(["Step", "Detail", "Initials / date"], [])}<tbody>
         <tr class="tall"><td>Test sample</td><td><b>${sampleLabel(b)}</b> <span class="mono">${esc(P.tags["s:" + b.key] || "")}</span> · ${P.samples[b.key] ?? "__"} units · ${esc(ST[b.key].labels.join(", "))}</td><td class="w"></td></tr>
-        <tr class="tall"><td>Entered in N1 app</td><td>${batchLabel(b)} · ${esc(P.pbs[b.key])}</td><td class="w"></td></tr>
-        <tr class="tall"><td>Pushed to METRC</td><td>Package ${batchLabel(b)} from the source tags above</td><td class="w"></td></tr></tbody></table>
+        <tr class="tall"><td>N1 app · METRC</td><td>Entered in N1 app ${BX} · package ${batchLabel(b)} pushed to METRC ${BX}</td><td class="w"></td></tr>
+        <tr class="tall"><td><b>After filling</b></td><td>Units filled (planned ${fmt(b.units)}): __________ · oil left over: ________ g</td><td class="w"></td></tr></tbody></table>
       <div class="sign" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div>Mixed by</div><div>Verified by</div><div>Date</div></div></div>`,
       { brk: true, rh: `Batch tracking sheet ${i + 1} of ${bs.length} · ${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)}` });
   }) };
@@ -981,6 +993,7 @@ function logInit() {
     if (cur) continue;
     P.log.batches[b.key] = {
       units: b.units, actualDate: P.date, exp: isoPlus(P.date, L.expYears), location: "Inventory", item: "", note: `Mixing plan #${P.id ?? ""}`,
+      form: b.form, fill: b.fill, buf: b.buf, filled: "", leftover: "",
       oil: Object.fromEntries(Object.entries(x.oil).map(([l, g]) => [l, Math.round(g)])), terp: Math.round(x.terp),
       sampleTag: "", verified: false, preview: null, n1: null, metrc: null
     };
@@ -1012,6 +1025,7 @@ async function drawLog() {
       <table style="margin-top:8px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from batch sheet)</th></tr>
         ${Object.entries(e.oil).map(([l, g]) => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(plan4().c.used[l] != null ? batchInputs(plan4().bs, plan4().buckets)[b.key].oil[l] : g)}</td><td class="n"><input class="xs" style="width:90px" data-oil="${l}" value="${g}"></td></tr>`).join("")}
         <tr><td>Terpenes</td><td>${esc(D.terps.find(t => t.id === P.terpPick[b.flavor])?.name || "?")}</td><td class="n">${fmt(batchInputs(plan4().bs, plan4().buckets)[b.key].terp)}</td><td class="n"><input class="xs" style="width:90px" data-f="terp" value="${e.terp}"></td></tr></table>
+      ${lossBox(b, e)}
       <div class="row" style="margin-top:8px">
         <label style="margin:0" class="row"><input type="checkbox" data-f="verified" ${e.verified ? "checked" : ""} style="width:auto"> I checked these against the batch sheet</label>
         <button class="sec mini" data-act="preview">Check with METRC (preview)</button>
@@ -1025,15 +1039,32 @@ async function drawLog() {
       <div data-out style="margin-top:6px">${logOut(e)}</div></div>`;
   }).join("");
   document.querySelectorAll("[data-log]").forEach(card => {
-    const k = card.dataset.log, e = P.log.batches[k];
+    const k = card.dataset.log, e = P.log.batches[k], b = batches().find(x => x.key === k);
     card.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => {
       const f = inp.dataset.f;
       if (f === "item" && inp.value === "__other") { const v = (prompt("Exact METRC item name") || "").trim(); e.item = v; e.preview = null; saveSoon(); drawLog(); return; }
       e[f] = inp.type === "checkbox" ? inp.checked : (f === "units" || f === "terp") ? +String(inp.value).replace(/,/g, "") || 0 : inp.value.trim();
+      if (f === "filled" || f === "leftover") { e[f] = inp.value.trim() === "" ? "" : +String(inp.value).replace(/,/g, ""); e.form = b.form; e.fill = b.fill; e.buf = b.buf; saveSoon(); drawLog(); return; }
       if (f !== "verified") e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-oil]").forEach(inp => inp.onchange = () => { e.oil[inp.dataset.oil] = +String(inp.value).replace(/,/g, "") || 0; e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-act]").forEach(btn => btn.onclick = () => logAction(k, btn.dataset.act, btn));
   });
+}
+/* after filling: what was really lost (oil mixed − oil in filled units − leftover) vs the buffer */
+function lossCalc(e) {
+  const mixed = Object.values(e.oil).reduce((s, g) => s + (+g || 0), 0) + (+e.terp || 0);
+  if (e.filled === "" || e.filled == null || !mixed) return null;
+  const used = (+e.filled) * (+e.fill || 1), left = +e.leftover || 0, loss = mixed - used - left;
+  return { mixed, used, left, loss, pct: loss / mixed * 100 };
+}
+function lossBox(b, e) {
+  const L = lossCalc(e);
+  return `<div class="row" style="margin-top:8px;padding:8px 10px;background:#F4F4F7;border-radius:6px">
+    <b style="color:#1B1A2E">After filling</b>
+    <label class="row" style="margin:0;color:#1B1A2E">Units actually filled <input class="xs" style="width:90px" data-f="filled" value="${e.filled ?? ""}" placeholder="${b.units}"></label>
+    <label class="row" style="margin:0;color:#1B1A2E">Oil left over g <input class="xs" style="width:90px" data-f="leftover" value="${e.leftover ?? ""}" placeholder="0"></label>
+    ${L ? `<span class="tag ${L.pct > b.buf ? "bad" : L.pct < 0 ? "warn" : "ok"}">Loss ${fmt(L.loss)} g · ${L.pct.toFixed(1)}% (buffer ${b.buf}%)</span>
+      <span class="muted">mixed ${fmt(L.mixed)} g − ${fmt(e.filled)} units × ${e.fill} g − ${fmt(L.left)} g left</span>` : `<span class="muted">Enter these at the end of filling to measure real loss for ${esc(b.short)}.</span>`}</div>`;
 }
 function logOut(e) {
   const parts = [];
