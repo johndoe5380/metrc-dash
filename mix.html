@@ -112,7 +112,7 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
     <div style="align-self:end"><button id="bsi">Sign in</button></div>
     <div class="w4 muted">Uses your normal N1 app login. It reads inventory, terps and tags; in this version nothing is written to the N1 app or METRC.</div>
   </div>
-  <div id="who" class="row" style="display:none"></div>
+  <div id="who" class="row" style="display:none"></div><div id="autosave" class="muted" style="font-size:11px;margin-top:4px"></div>
   <div id="plans" style="margin-top:10px"></div>
 </section>
 
@@ -341,6 +341,7 @@ async function boot() {
   $("bnew").onclick = () => startPlan(newPlan());
   await loadN1();
   await listPlans();
+  offerDraft();
 }
 $("bsi").onclick = async () => {
   const { error } = await n1.auth.signInWithPassword({ email: $("em").value.trim(), password: $("pw").value });
@@ -431,7 +432,7 @@ async function listPlans() {
   $("plans").innerHTML = rows.length ? `<table><tr><th>Plan</th><th>Line</th><th>Status</th><th>By</th><th>Updated</th><th class="n">Tags</th><th></th></tr>` +
     rows.map(r => `<tr><td>${esc(r.title || "(untitled)")}</td><td>${esc(LINES[r.line]?.name || r.line)}</td><td><span class="tag info">${esc(r.status)}</span></td><td>${esc(r.created_by || "")}</td><td>${new Date(r.updated_at).toLocaleString()}</td><td class="n">${r.ntags}</td>
       <td><button class="sec mini" data-open="${r.id}">Open</button> ${r.has_log ? `<button class="mini" data-openlog="${r.id}">Batch log</button>` : ""}</td></tr>`).join("") + `</table>` : `<span class="muted">No saved plans yet — click New plan.</span>`;
-  document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => { const r = await api("plan_get", { id: +b.dataset.open }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status }); startPlan(p); });
+  document.querySelectorAll("[data-open]").forEach(b => b.onclick = async () => { const r = await api("plan_get", { id: +b.dataset.open }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status }); resumePlan(p); });
   document.querySelectorAll("[data-openlog]").forEach(b => b.onclick = async () => {
     const r = await api("plan_get", { id: +b.dataset.openlog }); const p = Object.assign(newPlan(), r.plan, { id: r.id, status: r.status });
     startPlan(p); P.oil = (P.oilRows || []).slice();                      // the oil as planned, not today's on-hand
@@ -445,6 +446,16 @@ function defaultFlavors(line) {
   const L = LINES[line], f0 = L.forms[0].form, cutoff = Date.now() - 200 * 864e5, seen = new Set();
   for (const r of D.hist) if (L.forms.some(f => f.form === r.form) && new Date(r.created_at) > cutoff && !/test/i.test(r.name)) { const b = baseName(r.name); if (b && !/\(/.test(r.name)) seen.add(b); }
   return [...seen].sort();
+}
+async function resumePlan(p) {
+  startPlan(p); const st = P.stage || 1;
+  try {
+    if (st >= 2) { $("c2").classList.add("on"); drawTerps(); }
+    if (st >= 3) { $("c3").classList.add("on"); $("jbbox").style.display = LINES[P.line].hte ? "flex" : "none"; await loadOil(); }
+    if (st >= 4) { $("c4").classList.add("on"); drawBatches(); }
+    if (P.log) await drawLog();
+    $({ 1: "c1", 2: "c2", 3: "c3", 4: "c4" }[Math.min(st, 4)]).scrollIntoView({ behavior: "smooth" });
+  } catch (e) { console.error(e); }
 }
 function startPlan(p) {
   P = p; $("line").value = P.line; $("mkt").value = P.mkt; $("mdate").value = P.date; $("ptitle").value = P.title; $("terppct").value = P.terp; $("jbt").value = P.jbt;
@@ -494,6 +505,8 @@ $("bparse").onclick = () => {
 $("baddf").onclick = () => { const v = $("newflav").value.trim(); if (v && !P.flavors.includes(v)) { P.flavors.push(v); $("newflav").value = ""; drawGrid(); } };
 
 const bufPct = i => { const v = P.buf && P.buf[P.line] && P.buf[P.line][i]; return v != null && v !== "" ? +v : LINES[P.line].forms[i].buf; };
+/* sample size from history: about 6 g of oil per sample (1g → 6, 2g → 3, 4g → 2), whatever the tests */
+const sampleDefault = b => Math.ceil(6 / (b.fill || 1));
 /* batches derived from grid */
 function batches() {
   const L = LINES[P.line], out = [];
@@ -508,7 +521,7 @@ $("b1").onclick = () => {
   P.title = $("ptitle").value.trim(); P.date = $("mdate").value;
   if (!batches().length) { alert("Enter at least one quantity."); return; }
   if (!P.date) { alert("Pick a mix date."); return; }
-  $("c2").classList.add("on"); drawTerps(); $("c2").scrollIntoView({ behavior: "smooth" });
+  P.stage = Math.max(P.stage || 1, 2); $("c2").classList.add("on"); drawTerps(); $("c2").scrollIntoView({ behavior: "smooth" });
 };
 
 /* ---------- step 2: terps ---------- */
@@ -544,7 +557,7 @@ function drawTerps() {
 }
 $("b2").onclick = async () => {
   if (Object.keys(terpNeed()).some(fl => !P.terpPick[fl])) { alert("Pick a terp bottle for every flavor."); return; }
-  $("c3").classList.add("on"); $("jbbox").style.display = LINES[P.line].hte ? "flex" : "none"; await loadOil(); $("c3").scrollIntoView({ behavior: "smooth" });
+  P.stage = Math.max(P.stage || 1, 3); $("c3").classList.add("on"); $("jbbox").style.display = LINES[P.line].hte ? "flex" : "none"; await loadOil(); $("c3").scrollIntoView({ behavior: "smooth" });
 };
 
 /* ---------- step 3: oil ---------- */
@@ -657,7 +670,7 @@ $("b3").onclick = () => {
   if (c.shortD > 0.5 || c.shortH > 0.5) { alert("Not enough oil selected yet."); return; }
   const unack = Object.keys(P.oilSel).filter(l => P.oilSel[l] && c.rows[l] && (c.rows[l].hold || c.rows[l].lab !== "TestPassed") && !P.oilAck[l]);
   if (unack.length) { alert("Some selected packages haven't passed testing — tick \"use anyway\" or untick them."); return; }
-  $("c4").classList.add("on"); drawBatches(); $("c4").scrollIntoView({ behavior: "smooth" });
+  P.stage = Math.max(P.stage || 1, 4); $("c4").classList.add("on"); drawBatches(); $("c4").scrollIntoView({ behavior: "smooth" });
 };
 
 /* ---------- step 4: buckets, jars, tags ---------- */
@@ -695,6 +708,7 @@ function drawBatches() {
   $("kpis").innerHTML = [[fmt(bs.reduce((s, b) => s + b.units, 0)), "units"], [bs.length, "METRC batches"], [buckets.length, "2.5 gal buckets"], [jarCount, "jars"], [fmt(c.total), "g finished oil"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "est. Total THC"]]
     .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
   const pbCount = {}; bs.forEach(b => pbCount[P.pbs[b.key]] = (pbCount[P.pbs[b.key]] || 0) + 1);
+  for (const b of bs) if (P.samples[b.key] == null || P.samples[b.key] === "") P.samples[b.key] = sampleDefault(b);
   const ST = sampleTests();
   if (D.rtaErr) flags.push(["w", `RTA status didn't load from the N1 app (${D.rtaErr}) — every test defaults to on.`]);
   { const gaps = {}; for (const b of bs) for (const x of TESTS) if (!x.lock && !ST[b.key].sel[x.k] && ["due", "none"].includes(ST[b.key].info[x.k].state)) (gaps[x.label] = gaps[x.label] || []).push(`${baseName(b.name)} ${b.short}`);
@@ -772,6 +786,26 @@ $("bcheck").onclick = async () => {
   } catch (e) { $("tagmsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   drawBatches();
 };
+let _lastSnap = "", _srvTimer = null;
+function draftKey() { return "mix_draft:" + (D.user?.email || ""); }
+setInterval(() => {
+  if (!P) return;
+  let snap; try { snap = JSON.stringify(P); } catch (e) { return; }
+  if (snap === _lastSnap) return; _lastSnap = snap;
+  try { localStorage.setItem(draftKey(), JSON.stringify({ at: Date.now(), plan: P })); } catch (e) {}
+  const m = $("autosave"); if (m) m.textContent = "Autosaved " + new Date().toLocaleTimeString();
+  if (P.id) { clearTimeout(_srvTimer); _srvTimer = setTimeout(() => savePlan().catch(() => {}), 3000); }
+}, 1500);
+function offerDraft() {
+  let d = null; try { d = JSON.parse(localStorage.getItem(draftKey()) || "null"); } catch (e) {}
+  if (!d || !d.plan || !Object.keys(d.plan.units || {}).length) return;
+  const p = d.plan, n = Object.keys(p.units).length;
+  $("plans").insertAdjacentHTML("afterbegin", `<div class="flags" id="draftbar"><div class="w row" style="justify-content:space-between">
+    <span>Unsaved work found: <b>${esc(p.title || LINES[p.line]?.name || "plan")}</b> · ${n} line${n > 1 ? "s" : ""} · step ${p.stage || 1} · last edited ${new Date(d.at).toLocaleString()}</span>
+    <span><button class="mini" id="bresume">Pick up where I left off</button> <button class="sec mini" id="bdiscard">Discard</button></span></div></div>`);
+  $("bresume").onclick = () => { $("draftbar").remove(); resumePlan(Object.assign(newPlan(), p)); };
+  $("bdiscard").onclick = () => { if (!confirm("Discard this unsaved work?")) return; try { localStorage.removeItem(draftKey()); } catch (e) {} $("draftbar").remove(); };
+}
 async function savePlan(status) {
   P.title = $("ptitle").value.trim() || `${LINES[P.line].name} ${P.date}`;
   const tags = Object.values(P.tags).filter(t => t.length === 24);
