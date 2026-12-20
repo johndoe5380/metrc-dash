@@ -1108,7 +1108,7 @@ async function drawLog() {
       if (f === "item" && inp.value === "__other") { const v = (prompt("Exact METRC item name") || "").trim(); e.item = v; e.preview = null; saveSoon(); drawLog(); return; }
       e[f] = inp.type === "checkbox" ? inp.checked : (f === "units" || f === "terp") ? +String(inp.value).replace(/,/g, "") || 0 : inp.value.trim();
       if (f === "filled" || f === "leftover") { e[f] = inp.value.trim() === "" ? "" : +String(inp.value).replace(/,/g, ""); e.form = b.form; e.fill = b.fill; e.buf = b.buf; saveSoon(); drawLog(); return; }
-      if (f !== "verified") e.preview = null; saveSoon(); drawLog(); });
+      if (f !== "verified" && !/^adj/.test(f)) e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-oil]").forEach(inp => inp.onchange = () => { e.oil[inp.dataset.oil] = +String(inp.value).replace(/,/g, "") || 0; e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-act]").forEach(btn => btn.onclick = () => logAction(k, btn.dataset.act, btn));
   });
@@ -1127,7 +1127,33 @@ function lossBox(b, e) {
     <label class="row" style="margin:0;color:#1B1A2E">Units actually filled <input class="xs" style="width:90px" data-f="filled" value="${e.filled ?? ""}" placeholder="${b.units}"></label>
     <label class="row" style="margin:0;color:#1B1A2E">Oil left over g <input class="xs" style="width:90px" data-f="leftover" value="${e.leftover ?? ""}" placeholder="0"></label>
     ${L ? `<span class="tag ${L.pct > b.buf ? "bad" : L.pct < 0 ? "warn" : "ok"}">Loss ${fmt(L.loss)} g · ${L.pct.toFixed(1)}% (buffer ${b.buf}%)</span>
-      <span class="muted">mixed ${fmt(L.mixed)} g − ${fmt(e.filled)} units × ${e.fill} g − ${fmt(L.left)} g left</span>` : `<span class="muted">Enter these at the end of filling to measure real loss for ${esc(b.short)}.</span>`}</div>`;
+      <span class="muted">mixed ${fmt(L.mixed)} g − ${fmt(e.filled)} units × ${e.fill} g − ${fmt(L.left)} g left</span>` : `<span class="muted">Enter these at the end of filling to measure real loss for ${esc(b.short)}.</span>`}
+    ${adjBox(b, e)}</div>`;
+}
+/* METRC adjustment to the batch package once the filled count is known.
+   Change = units filled − units the package was created with (samples come out of both, so they cancel).
+   Defaults are what N1 uses most on vape packages (METRC adjustments, last 90 days): Processing Loss · "Processing Variance". */
+const ADJ_REASONS = ["Processing Loss", "Under Pulled", "Over Pulled", "Incorrect Quantity"];
+function adjDelta(e) { return e.filled === "" || e.filled == null ? null : Math.round(+e.filled - (+e.units || 0)); }
+function adjNoteDefault(e) { return `Processing Variance. ${fmt(+e.filled)} total units filled per Mixing Tool plan #${P.id ?? ""} ${mdy(new Date().toISOString().slice(0, 10))}`; }
+function adjOutput(e, k) {
+  return { label: P.tags[k] || "", quantity: adjDelta(e), unit_of_measure: "Each", reason: e.adjReason || ADJ_REASONS[0],
+    note: e.adjNote || adjNoteDefault(e), adjustment_date: e.adjDate || new Date().toISOString().slice(0, 10) };
+}
+function adjBox(b, e) {
+  const d = adjDelta(e); if (d == null) return "";
+  if (e.adj && !e.adj.error) return `<div style="flex-basis:100%;margin-top:6px" class="flags"><div class="g">METRC adjusted ${d > 0 ? "+" : ""}${fmt(d)} each (${esc(e.adj.reason)}) to match ${fmt(+e.filled)} units filled${e.adj.result?.notes?.length ? " · " + esc(e.adj.result.notes.join("; ")) : ""}. ${esc(new Date(e.adj.at).toLocaleString())}</div></div>`;
+  if (!d) return `<div style="flex-basis:100%;margin-top:6px" class="muted">Filled count matches the METRC package (${fmt(e.units)}). No adjustment needed.</div>`;
+  const ready = !P.log.test && e.metrc;
+  return `<div style="flex-basis:100%;margin-top:8px;border-top:1px solid #DCDCE3;padding-top:8px" class="row">
+    <b style="color:#1B1A2E">METRC adjustment</b>
+    <span class="tag ${d < 0 ? "warn" : "ok"}">${d > 0 ? "+" : ""}${fmt(d)} each (${fmt(e.units)} → ${fmt(+e.filled)})</span>
+    <label class="row" style="margin:0;color:#1B1A2E">Reason <select class="xs" data-f="adjReason">${ADJ_REASONS.map(r => `<option ${r === (e.adjReason || ADJ_REASONS[0]) ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+    <label class="row" style="margin:0;color:#1B1A2E;flex:1">Note <input class="xs" style="flex:1;min-width:260px" data-f="adjNote" value="${esc(e.adjNote || adjNoteDefault(e))}"></label>
+    <label class="row" style="margin:0;color:#1B1A2E">Date <input type="date" class="xs" data-f="adjDate" value="${e.adjDate || new Date().toISOString().slice(0, 10)}"></label>
+    <button class="mini" data-act="adjust" ${ready ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : !e.metrc ? "After the batch package is in METRC" : ""}">Adjust in METRC</button>
+    ${e.adj?.error ? `<div class="flags" style="flex-basis:100%"><div class="b">${esc(e.adj.error)}</div></div>` : ""}
+    <span class="muted" style="flex-basis:100%">${P.log.test ? "Test mode: the button stays off. " : !e.metrc ? "Push the batch to METRC first. " : ""}Sends a change of ${d > 0 ? "+" : ""}${fmt(d)} to ${esc(P.tags[b.key] || "the batch tag")} under your METRC login.</span></div>`;
 }
 function logOut(e) {
   const parts = [];
@@ -1171,6 +1197,15 @@ async function logAction(k, act, btn) {
       if (!confirm(`Create test sample ${P.tags["s:" + k]} (${P.samples[k]} each from ${P.tags[k]}) for ${sampleTests()[k].labels.join(", ")}?\n\nThis is real and goes out under your METRC login.`)) return;
       const r = await metrcFn({ action: "create", market, kind: "testing", outputs: [sampleOutput(b, e)], client_request_id: crypto.randomUUID() });
       if (r.error || r.ok === false) e.spreview = { ok: false, problems: r.problems || [{ field: "METRC", message: r.message || r.error }] }; else e.smetrc = r;
+    } else if (act === "adjust") {
+      if (P.log.test) throw new Error("Test mode is on.");
+      if (!e.metrc) throw new Error("Push the batch package to METRC first.");
+      const o = adjOutput(e, k);
+      if (!o.quantity) throw new Error("Nothing to adjust.");
+      if (!confirm(`Adjust METRC package ${P.tags[k]} by ${o.quantity > 0 ? "+" : ""}${o.quantity} each (${e.units} → ${e.filled})?\n\nReason: ${o.reason}\nNote: ${o.note}\nDate: ${o.adjustment_date}\n\nThis is real and goes out under your METRC login.`)) return;
+      const r = await metrcFn({ action: "adjust", market, adjustments: [o], client_request_id: crypto.randomUUID() });
+      if (r.error || r.ok !== true) e.adj = { error: r.message || r.error || (r.problems || []).map(p => (p.field ? p.field + ": " : "") + p.message).join(" · ") || JSON.stringify(r).slice(0, 300) };
+      else e.adj = { ...o, at: Date.now(), result: r };
     } else if (act === "n1") {
       if (!confirm(`Write ${b.name} ${b.short} to the N1 app now?${P.log.test ? "\n\nTest mode: every change is recorded so you can roll it back." : ""}`)) return;
       e.n1 = await n1Publish(b, e); e.n1.test = P.log.test;
