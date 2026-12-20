@@ -63,6 +63,8 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
 .pg tr.tot td,.meas tr.tot td{font-weight:700;border-top:1px solid #14131F;background:transparent}
 .pg td.w,.meas td.w{min-width:.75in}                       /* blank for handwriting */
 .pg tr.tall td,.meas tr.tall td{height:.29in}
+.pg .bsheet tr.tall td,.meas .bsheet tr.tall td{height:.25in;padding-top:2px;padding-bottom:2px}.pg .bsheet h2,.meas .bsheet h2{font-size:12pt;line-height:14pt;margin-top:4px}.pg .bsheet .gb,.meas .bsheet .gb{margin:2px 0 5px}.pg .bsheet table.kv td,.meas .bsheet table.kv td{padding:3px 4px}
+.pg .bsheet.many tr.tall td,.meas .bsheet.many tr.tall td{height:.2in;padding-top:1px;padding-bottom:1px}.pg .bsheet.many table.kv td,.meas .bsheet.many table.kv td{padding:2px 4px}
 .pg .mono,.meas .mono{font-size:7.6pt;color:#434149;letter-spacing:.02em}
 .pg .bx,.meas .bx{display:inline-block;width:10px;height:10px;border:1.4px solid #14131F;vertical-align:-1px}
 .pg .kp,.meas .kp{display:flex;gap:8px}
@@ -81,11 +83,11 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
 .pg .bucket,.meas .bucket{border:.8px solid #DCDCE3;border-left:3px solid #0B8EC0;padding:6px 8px;background:rgba(255,255,255,.7)}
 .pg .bucket .bh,.meas .bucket .bh{font-weight:700;font-size:11pt;text-transform:uppercase;margin-bottom:4px}
 .pg .bucket .bh span,.meas .bucket .bh span{font-weight:500;font-size:9pt;color:#6B6A78;text-transform:none;margin-left:6px}
-.pg .bt,.meas .bt{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}
+.pg .bt,.meas .bt{display:grid;grid-template-columns:1fr 4.25in;gap:12px;align-items:start}
 .pg .bname,.meas .bname{font-weight:700;font-size:20pt;line-height:1.05;text-transform:uppercase}
 .pg .bsku,.meas .bsku{font-weight:600;font-size:12pt;color:#0B8EC0;text-transform:uppercase;margin:2px 0 6px}
 .pg table.kv td:first-child,.meas table.kv td:first-child{color:#6B6A78;width:40%}
-.pg .affix,.meas .affix{border:2px dashed #14131F;display:flex;flex-direction:column;align-items:center;justify-content:center;height:2.35in;text-align:center;
+.pg .affix,.meas .affix{border:2px dashed #14131F;display:flex;flex-direction:column;align-items:center;justify-content:center;width:4.25in;height:3.25in;box-sizing:border-box;text-align:center;
   font-weight:700;letter-spacing:.12em;color:#6B6A78;text-transform:uppercase;background:rgba(255,255,255,.8)}
 .pg .affix small,.meas .affix small{font-weight:500;letter-spacing:0;text-transform:none;margin-top:4px}
 .meas{position:absolute;left:-9999px;top:0;width:7.1in;font-family:'Barlow Semi Condensed',sans-serif;font-size:10pt;line-height:1.35;visibility:hidden}
@@ -123,7 +125,7 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
     <div><label>Mix date</label><input id="mdate" type="date"></div>
     <div><label>Plan name</label><input id="ptitle" placeholder="e.g. Vireo 12/22 restock"></div>
     <div class="w4"><label>Paste an email or notes (optional) — I'll fill the grid, then check it</label><textarea id="paste" placeholder="e.g. 3000 BD 510, 1000 OG 1g AIO, 500 SLH 2g…"></textarea></div>
-    <div class="w4 row"><button class="sec" id="bparse">Fill grid from text</button><span id="parsemsg" class="muted"></span></div>
+    <div class="w4 row"><button class="sec" id="bparse">Fill grid from text</button><span id="qcolbox" class="muted"></span><span id="parsemsg" class="muted"></span></div>
   </div>
   <div class="scroll" style="margin-top:10px"><table id="grid"></table></div>
   <div class="row" style="margin-top:8px"><input id="newflav" placeholder="Add a flavor not listed (exact app name, e.g. Yuzu - S)" style="max-width:380px"><button class="sec mini" id="baddf">Add flavor</button>
@@ -185,27 +187,65 @@ const plainName = n => baseName(n).replace(/\s*-\s*[ISH]$/i, "").toLowerCase().t
 const last5 = t => String(t || "").replace(/\s/g, "").slice(-5);
 const shortTag = (t, mkt) => (mkt || "R") + last5(t);
 
-/* Parse pasted text into {flavor, formIdx, units}. flavors = base names for the line. */
-function parseOrder(text, line, flavors) {
-  const L = LINES[line], out = [], miss = [];
+/* Parse pasted text (plain notes, a table pasted as "a | b | c" rows, or an Outlook/Excel table whose cells
+   came through one per line) into {flavor, formIdx, units}. col = which quantity column to use (0 = first). */
+const SKU_RE = /\b510\b|\bcart(ridge)?s?\b|\b[124]\s?g\b|\b[124]\s*aio\b|\baio\b|all.?in.?one|disposable/;
+function cleanNum(s) { const m = String(s).replace(/[$\s]/g, "").match(/^(\d[\d,]*)(\.\d+)?(k)?$/i); if (!m) return null; let v = +(m[1].replace(/,/g, "") + (m[2] || "")); if (m[3]) v *= 1000; return v; }
+function tableLines(text) {
+  const raw = String(text || "").replace(/\u00a0/g, " ").split(/\r?\n/).map(l => l.trim());
+  const out = [];
+  for (const l of raw) {
+    if (!l) continue;
+    const numOnly = /^[\d,.$\s|k]+$/i.test(l) && /\d/.test(l);
+    if (numOnly && out.length && /[a-z]/i.test(out[out.length - 1])) out[out.length - 1] += " | " + l;   // cell-per-line paste
+    else out.push(l);
+  }
+  return out;
+}
+function parseOrder(text, line, flavors, col = 0) {
+  const L = LINES[line], out = [], miss = [], headers = [];
   const fl = flavors.map(f => ({ f, p: plainName(f) }));
-  for (const raw of String(text || "").split(/\n|;|,(?=\s+\d)/)) {
-    const s = raw.trim(); if (!s) continue;
-    const low = " " + s.toLowerCase().replace(/[–—]/g, "-") + " ";
-    const num = (low.replace(/\b[124]\s?g\b/g, " ").match(/(\d[\d,]*)\s*(k\b)?/) || []);
-    if (!num[1]) { miss.push(s); continue; }
-    let units = +num[1].replace(/,/g, ""); if (num[2]) units *= 1000;
-    let hit = fl.find(x => low.includes(" " + x.p + " ") || low.includes(x.p));
-    if (!hit) for (const [a, full] of Object.entries(ALIAS).sort((x, y) => y[0].length - x[0].length)) { if (new RegExp("[^a-z]" + a.replace(/[.]/g, "\\.") + "[^a-z]").test(low)) { hit = fl.find(x => x.p === full); if (hit) break; } }
-    if (!hit) { miss.push(s); continue; }
+  const aliases = Object.entries(ALIAS).sort((x, y) => y[0].length - x[0].length);
+  const colCount = {};
+  for (const s of tableLines(text)) {
+    let cells = s.includes("|") ? s.split("|").map(c => c.trim()) : s.includes("\t") ? s.split("\t").map(c => c.trim()) : null;
+    let label, nums;
+    if (cells) {
+      let lastText = -1; cells.forEach((c, i) => { if (/[a-z]/i.test(c) && cleanNum(c) == null) lastText = i; });
+      label = cells.slice(0, lastText + 1).filter(Boolean).join(" ");
+      nums = cells.slice(lastText + 1).map(cleanNum);
+    } else {
+      label = s; const q = (" " + s.toLowerCase() + " ").replace(/\b510\b|\b[124]\s?g\b|\b[124]\s*aio\b|\([ish]\)/g, " ");
+      const m = q.match(/(\d[\d,]*)(\s*k\b)?/); nums = m ? [cleanNum(m[1] + (m[2] ? "k" : ""))] : [];
+    }
+    const low = " " + label.toLowerCase().replace(/[–—]/g, "-").replace(/\([ish]\)/g, " ") + " ";
+    let hit = fl.find(x => low.includes(x.p));
+    if (!hit) for (const [a, full] of aliases) { if (new RegExp("[^a-z.]" + a.replace(/[.]/g, "\\.") + "[^a-z.]").test(low)) { hit = fl.find(x => x.p === full); if (hit) break; } }
+    if (!hit) {
+      if (cells && !nums.some(v => v != null) && cells.filter(Boolean).length >= 1 && !headers.length) headers.push(...cells.filter(Boolean));
+      if (SKU_RE.test(low) && nums.some(v => v != null)) miss.push(s);
+      continue;
+    }
+    while (nums.length && nums[nums.length - 1] == null) nums.pop();
+    colCount[nums.length] = (colCount[nums.length] || 0) + 1;
+    const units = nums[col] != null ? nums[col] : (col === 0 ? null : null);
+    if (units == null) { if (nums.length <= col || nums.every(v => v == null)) miss.push(s); continue; }
+    if (!units) continue;
     let fi = 0;
     if (L.forms.length > 1) {
-      if (/\b4\s?g\b/.test(low)) fi = 3; else if (/\b2\s?g\b/.test(low)) fi = 2;
-      else if (/\b1\s?g\b|aio|all.?in.?one|disposable/.test(low) && !/510|cart/.test(low)) fi = 1; else fi = 0;
+      if (/\b4\s?g\b|\b4\s*aio\b/.test(low)) fi = 3; else if (/\b2\s?g\b|\b2\s*aio\b/.test(low)) fi = 2;
+      else if (/\b1\s?g\b|\b1\s*aio\b|\baio\b|all.?in.?one|disposable/.test(low) && !/\b510\b|cart/.test(low)) fi = 1; else fi = 0;
     }
-    out.push({ flavor: hit.f, formIdx: fi, units });
+    out.push({ flavor: hit.f, formIdx: fi, units, label: s });
   }
-  return { rows: out, miss };
+  const maxCols = +(Object.entries(colCount).sort((a, b) => b[1] - a[1])[0] || [0])[0];
+  return { rows: out, miss, headers, maxCols };
+}
+/* turn pasted HTML (Outlook/Excel/Gmail table) into "a | b | c" lines */
+function htmlTableToText(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const rows = [...doc.querySelectorAll("tr")].map(tr => [...tr.querySelectorAll("td,th")].map(td => (td.textContent || "").replace(/\s+/g, " ").trim()));
+  return rows.filter(r => r.some(Boolean)).map(r => r.join(" | ")).join("\n");
 }
 
 /* Split a batch into equal jars <= JAR_MAX. */
@@ -248,7 +288,7 @@ function pbPrefixFromHistory(hist, form, name, line) {
   const size = line === "vireo" && f && f.suffix ? f.suffix.trim().replace("G", "") + "A" : "";
   return L.pbPrefix + ini + size;
 }
-if (typeof module !== "undefined") module.exports = { parseOrder, splitJars, packBuckets, solveHte, draw, pbFor, pbPrefixFromHistory, baseName, plainName, LINES };
+if (typeof module !== "undefined") module.exports = { tableLines, parseOrder, splitJars, packBuckets, solveHte, draw, pbFor, pbPrefixFromHistory, baseName, plainName, LINES };
 </script>
 
 <script>
@@ -340,9 +380,19 @@ function gridTotals() {
   const L = LINES[P.line];
   for (const fl of P.flavors) { const g = L.forms.reduce((s, f, i) => s + (P.units[fl + "|" + i] || 0) * f.g, 0) * (1 + P.over / 100); const c = document.querySelector(`[data-g="${CSS.escape(fl)}"]`); if (c) c.textContent = g ? fmt(g) : ""; }
 }
+$("paste").addEventListener("paste", e => {
+  const html = e.clipboardData && e.clipboardData.getData("text/html");
+  if (html && /<table/i.test(html)) { e.preventDefault(); const txt = htmlTableToText(html); const ta = $("paste"); ta.value = (ta.value ? ta.value + "\n" : "") + txt; }
+});
 $("bparse").onclick = () => {
-  const r = parseOrder($("paste").value, P.line, P.flavors);
-  for (const x of r.rows) P.units[x.flavor + "|" + x.formIdx] = (P.units[x.flavor + "|" + x.formIdx] || 0) + x.units;
+  const col = +($("qcol")?.value || 0);
+  const r = parseOrder($("paste").value, P.line, P.flavors, col);
+  if (r.maxCols > 1) {
+    const names = r.headers.length >= r.maxCols ? r.headers.slice(-r.maxCols) : Array.from({ length: r.maxCols }, (_, i) => "Column " + (i + 1));
+    $("qcolbox").innerHTML = `Quantity column: <select id="qcol" style="width:auto">${names.map((n, i) => `<option value="${i}" ${i === col ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+    $("qcol").onchange = () => { P.units = {}; $("bparse").click(); };
+  } else $("qcolbox").innerHTML = "";
+  const seen = {}; for (const x of r.rows) { const k = x.flavor + "|" + x.formIdx; P.units[k] = (seen[k] ? P.units[k] : 0) + x.units; seen[k] = 1; }
   drawGrid();
   $("parsemsg").innerHTML = `Filled ${r.rows.length} line(s).` + (r.miss.length ? ` <span class="err">Couldn't read: ${r.miss.map(esc).join(" · ")}</span>` : "") + " Check the grid before going on.";
 };
@@ -706,9 +756,9 @@ function buildSheet(final) {
   const C = { grp: "CR", rh: "Batch tracking sheet", blocks: bs.map((b, i) => {
     const x = BI[b.key], oilG = Object.values(x.oil).reduce((s, g) => s + g, 0), t = byId[P.terpPick[b.flavor]];
     const thc = oilG ? Object.entries(x.oil).reduce((s, [l, g]) => s + g * (c.rows[l].potency?.thc || 0), 0) / oilG * (1 - P.terp / 100) : null;
-    return B(`${final ? "" : `<div class="draft" style="margin-bottom:8px">Draft</div>`}
+    return B(`<div class="bsheet ${x.jars.length > 6 ? "many" : ""}">${final ? "" : `<div class="draft" style="margin-bottom:8px">Draft</div>`}
+      <div class="bname">${esc(skuTitle(b))}</div><div class="bsku">${esc(b.short)} · ${mk} · ${esc(L.name)}</div>
       <div class="bt"><div>
-        <div class="bname">${esc(skuTitle(b))}</div><div class="bsku">${esc(b.short)} · ${mk} · ${esc(L.name)}</div>
         <table class="kv"><tbody>
           <tr><td>METRC tag</td><td class="mono"><b>${esc(P.tags[b.key] || "________________________")}</b></td></tr>
           <tr><td>Short code</td><td><b>${batchLabel(b)}</b></td></tr>
@@ -717,7 +767,7 @@ function buildSheet(final) {
           <tr><td>Units (fill ${b.fill}g)</td><td>${fmt(b.units)} incl. ${P.samples[b.key] ?? "__"} sample units</td></tr>
           <tr><td>Jars</td><td>${x.jars.length}</td></tr>
           <tr><td>Est. Total THC</td><td>${thc != null ? thc.toFixed(1) + "%" : "–"}</td></tr></tbody></table></div>
-        <div class="affix">Affix METRC tag here<small>${batchLabel(b)} · ${esc(skuTitle(b))} · ${esc(b.short)}</small></div></div>
+        <div class="affix">Affix METRC tag here<small>4" × 3" tag · ${batchLabel(b)} · ${esc(skuTitle(b))} · ${esc(b.short)}</small></div></div>
       ${H2("Inputs")}<table>${thead(["Input", "Source tag", "Source", "Planned", "Actual"], [3])}<tbody>
         ${Object.entries(x.oil).map(([l, g]) => `<tr class="tall"><td>${esc(c.rows[l].item)}</td><td><b>${shortTag(l, P.mkt)}</b> <span class="mono">${esc(l)}</span></td><td>${srcTxt(l)}</td><td class="n">${g0(g)}</td><td class="w"></td></tr>`).join("")}
         <tr class="tall"><td>Terpenes (${P.terp}%)</td><td>${esc(t ? t.name : "?")}</td><td>N1 app input</td><td class="n">${g0(x.terp)}</td><td class="w"></td></tr>
@@ -729,7 +779,7 @@ function buildSheet(final) {
         <tr class="tall"><td>Test sample</td><td>${P.samples[b.key] ?? "__"} units · sample tag ______________________</td><td class="w"></td></tr>
         <tr class="tall"><td>Entered in N1 app</td><td>${batchLabel(b)} · ${esc(P.pbs[b.key])}</td><td class="w"></td></tr>
         <tr class="tall"><td>Pushed to METRC</td><td>Package ${batchLabel(b)} from the source tags above</td><td class="w"></td></tr></tbody></table>
-      <div class="sign" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div>Mixed by</div><div>Verified by</div><div>Date</div></div>`,
+      <div class="sign" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div>Mixed by</div><div>Verified by</div><div>Date</div></div></div>`,
       { brk: true, rh: `Batch tracking sheet ${i + 1} of ${bs.length} · ${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)}` });
   }) };
 
