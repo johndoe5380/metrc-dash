@@ -707,7 +707,7 @@ $("b_send").onclick = async () => {
 };
 
 /* ---------- Tab C: decarbed crude + test sample ---------- */
-const C = { src: null, srcs: [], verified: false, lic: "404R-00301", autoNote: "" };
+const C = { src: null, srcs: [], verified: false, lic: "404R-00301", autoNote: "", recent: [], used: [] };
 ["c_date", "t_date"].forEach(id => $(id).value = $("date").value);
 ["c_src", "c_newtag", "t_src", "t_newtag"].forEach(id => $(id).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5); const t = tagFrom(e.target.value); $(id + "full").textContent = t ? "Full tag: " + t : ""; }));
 async function live(labels) {
@@ -797,8 +797,21 @@ $("c_send").onclick = async () => {
     if (f.status !== 200) return msg("c_sendmsg", "e", `Crude ${esc(p[0].Tag)} was created, but finishing ${esc(C.srcs.map(x => x.label).join(", "))} failed (HTTP ${f.status}). Finish it in METRC.<br><code>${esc(f.body)}</code>`);
     const v = (await live([p[0].Tag]))[0];
     try { await rq("kick", { license: C.lic }); } catch (e) {}
-    msg("c_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · ${esc(v?.location)} · use-by ${esc(v?.use_by || "—")}. Consolidated package finished. Logged (#${c.log}, #${f.log}). Step 2 is filled in for a test sample.`);
-    $("t_src").value = p[0].Tag.slice(-5); $("t_srcfull").textContent = "Full tag: " + p[0].Tag; $("t_note").value = p[0].Note || ""; $("t_batch").value = p[0].Quantity; tCalc();
+    msg("c_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · ${esc(v?.location)} · use-by ${esc(v?.use_by || "—")}. Consolidated package finished. Logged (#${c.log}, #${f.log}). <b>Step 2 is set to sample this crude</b> — just enter the sample tag. Step 1 is cleared for the next batch.`);
+    // hand the new crude straight to step 2 (no page refresh needed)
+    const lk = l => SRC.consolidated.find(x => x.label === l) || {};
+    const uniq = a => [...new Set(a.filter(Boolean).join(", ").split(/,\s*/).filter(Boolean))].join(", ");
+    const nx = { label: p[0].Tag, item: p[0].Item, qty: Number(v?.qty || p[0].Quantity), uom: "g", packaged: p[0].ActualDate, lab: v?.lab || "NotSubmitted", note: p[0].Note,
+      growers: uniq(C.srcs.map(x => lk(x.label).growers)), harvests: uniq(C.srcs.map(x => lk(x.label).harvests)), justMade: true };
+    C.recent.unshift(nx); C.used.push(...C.srcs.map(x => x.label));
+    srcFill("crude"); srcFill("consolidated");
+    $("t_pick").value = String(SRC.crude.findIndex(x => x.label === nx.label)); $("t_pick").onchange();
+    $("t_newtag").value = ""; $("t_newtagfull").textContent = ""; T.verified = false; T.src = null; msg("t_verifymsg", "", ""); msg("t_sendmsg", "", "");
+    $("t_ok").checked = false; $("t_ok").disabled = false; $("t_send").disabled = true;
+    // reset step 1 for the next crude
+    C.srcs = []; C.autoNote = ""; $("c_note").value = ""; $("c_newtag").value = ""; $("c_newtagfull").textContent = ""; $("c_out").value = ""; cSrcRender();
+    $("c_ok").checked = false; $("c_ok").disabled = false;
+    try { $("t_newtag").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("t_newtag").focus(), 400); } catch (e) {}
   } catch (e) { msg("c_sendmsg", "e", esc(e.message) + " — check METRC before retrying."); }
 };
 const T = { verified: false, src: null };
@@ -866,11 +879,18 @@ async function rtaLoad() {
 }
 /* ---- pick lists: current consolidated / crude packages with notes + origin ---- */
 const SRC = { consolidated: [], crude: [] };
-const srcText = x => `${x.label.slice(-5)} · ${fmt(x.qty, 1)} ${x.uom} · ${x.packaged || ""} · ${x.growers || "origin unknown"}${x.note ? " — " + x.note.slice(0, 70) : ""}${x.lab && x.lab !== "TestPassed" ? " [" + x.lab + "]" : ""}`;
+const srcText = x => `${x.justMade ? "★ JUST MADE · " : ""}${x.label.slice(-5)} · ${fmt(x.qty, 1)} ${x.uom} · ${x.packaged || ""} · ${x.growers || "origin unknown"}${x.note ? " — " + x.note.slice(0, 70) : ""}${x.lab && x.lab !== "TestPassed" ? " [" + x.lab + "]" : ""}`;
 async function srcLoad(kind) {
   const sel = $(kind === "crude" ? "t_pick" : "c_pick");
   sel.innerHTML = `<option value="">Loading…</option>`;
   try { SRC[kind] = (await rq("sources", { kind, license: C.lic })) || []; } catch (e) { SRC[kind] = []; sel.innerHTML = `<option value="">Couldn't load (${esc(e.message)})</option>`; return; }
+  srcFill(kind);
+}
+function srcFill(kind) {
+  const sel = $(kind === "crude" ? "t_pick" : "c_pick");
+  // crude made in this session shows up straight away, even before the METRC Command mirror syncs it
+  if (kind === "crude") SRC.crude = [...C.recent.filter(r => !SRC.crude.some(x => x.label === r.label)), ...SRC.crude];
+  if (kind === "consolidated") SRC.consolidated = SRC.consolidated.filter(x => !C.used.includes(x.label));
   sel.innerHTML = `<option value="">— ${SRC[kind].length} active ${kind === "crude" ? "decarbed crude" : "consolidated"} package(s) at ${esc(C.lic)} —</option>` +
     SRC[kind].map((x, i) => `<option value="${i}" title="${esc((x.harvests || "") + (x.note ? " | " + x.note : ""))}">${esc(srcText(x))}</option>`).join("");
 }
