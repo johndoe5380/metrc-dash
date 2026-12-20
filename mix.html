@@ -368,8 +368,8 @@ const TESTS = [
   { k: "rsa", label: "RSA", metrc: "Residual Solvents", rta: "rsa" },
   { k: "pest", label: "Pesticides", metrc: "Pesticides", rta: "pesticides" },
   { k: "metals", label: "Heavy metals", metrc: "Elemental Impurities", rta: "metals" },
-  { k: "micro", label: "Microbial", metrc: "Microbial Contaminant", rta: "microbial" },
-  { k: "myco", label: "Mycotoxins", metrc: "Mycotoxin", rta: "microbial", follows: "Microbial" }];
+  { k: "micro", label: "Microbial", metrc: "Microbial Contaminant", rta: "microbial", why: "Required on every vape (Vaporizer Delivery Device) batch, Rule 4-215(C) and (E)(1); RTA can cover it" },
+  { k: "myco", label: "Mycotoxins", metrc: "Mycotoxin" }];
 const RTA_PRODUCT = { "Vireo 510 Cart": "Vireo 1g 510", "Vireo 1G AIO": "Vireo 1g AIO", "Vireo 2G AIO": "Vireo 2g AIO", "Vireo 4G AIO": "Vireo 4g AIO",
   "Next1 Vape": "Next1 5/10 Cart (Distillate)", "Haze Portal Vape": "Haze Portal (Distillate AIO)", "Juice Box Live Vape": "Haze JuiceBox (Live Vape)" };
 const addDays = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
@@ -395,20 +395,33 @@ function rtaInfo(b, test, planCover) {
   if (left < 0) return { state: "due", text: `Full panel overdue (last ${last}, due ${due}) — test` + fol };
   return { state: "ok", text: `RTA OK · last full panel ${last} · next due ${due} (${left} days)` + fol };
 }
+/* Which tests a sample can need, per 1 CCR 212-3 Rule 4-215 (eff. 2026-01-05):
+   - Vaporizer Delivery Devices: microbial + elemental impurities on top of the concentrate's tests (4-215(C) table, 4-215(E)(1)).
+   - Solvent-based concentrate from flower without a failed test: residual solvents, elemental impurities, pesticides; no microbial/myco (4-215(C)).
+   - Mycotoxins only for concentrate made from wet whole plant not tested for microbials, or from failed/remediated material (4-215(E)(4), 4-215(H)(1)).
+     Bonsai fresh-frozen comes without microbial tests, so N1-made HTE/live resin/rosin from it needs myco; purchased HTE (tested by the seller) doesn't.  */
+function mycoSources(b) {
+  if (!LINES[P.line].hte) return [];
+  return (P.oil || []).filter(o => P.oilSel[o.label] && o.kind === "concentrate" && !o.shipper).map(o => shortTag(o.label, P.mkt));
+}
+function testsFor(b) { return TESTS.filter(x => x.k !== "myco" || mycoSources(b).length); }
 /* tests for every sample, in batch order; applies defaults where the planner hasn't chosen */
 function sampleTests() {
   const out = {}, cover = {};
   for (const b of batches()) {
     P.tests[b.key] = P.tests[b.key] || {};
     const sel = P.tests[b.key], info = {};
+    const allowed = testsFor(b);
     for (const tst of TESTS) {
-      const i = rtaInfo(b, tst, cover); info[tst.k] = i;
+      if (!allowed.includes(tst)) { sel[tst.k] = false; info[tst.k] = { state: "na", text: "Not required for this SKU" }; continue; }
+      const i = tst.k === "myco" ? { state: "none", text: `Required: N1-made HTE ${mycoSources(b).join(", ")} is from untested wet whole plant (Rule 4-215(H)(1)); RTA may cover it under 4-245` } : rtaInfo(b, tst, cover);
+      info[tst.k] = i;
       if (tst.lock) sel[tst.k] = true;
       else if (!(tst.k in sel)) sel[tst.k] = i.state === "due" || i.state === "none";   // no RTA, expired, or full panel due
     }
     const p = rtaProduct(b.form);
     if (p) for (const tst of TESTS) if (tst.rta && sel[tst.k]) cover[p.id + "|" + tst.rta] = cover[p.id + "|" + tst.rta] || (P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], P.mkt) : batchLabel(b) + " sample");
-    out[b.key] = { sel, info, metrc: TESTS.filter(x => sel[x.k]).map(x => x.metrc), labels: TESTS.filter(x => sel[x.k]).map(x => x.label) };
+    out[b.key] = { sel, info, allowed, metrc: TESTS.filter(x => sel[x.k]).map(x => x.metrc), labels: TESTS.filter(x => sel[x.k]).map(x => x.label) };
   }
   return out;
 }
@@ -698,9 +711,9 @@ function drawBatches() {
         <td><input class="sm" style="width:210px" data-tag="${esc(b.key)}" value="${esc(P.tags[b.key] || "")}" placeholder="${P.mkt}·last 5"></td><td>${tsHtml}</td>
         <td class="n"></td><td><input class="sm" style="width:130px" data-pb="${esc(b.key)}" value="${esc(P.pbs[b.key])}"></td></tr>
       <tr style="background:#F4F9FC"><td colspan="5" style="padding-left:22px"><b>↳ Sample</b> · ${LINES[P.line].owner === "vireo" ? "Vireo " : ""}${esc(baseName(b.name))} ${esc(b.short)} sample
-        <div class="row" style="gap:6px;margin-top:4px">${TESTS.map(x => { const i = st.info[x.k], cls = { ok: "ok", na: "info", due: "bad", none: "warn", req: "info" }[i.state];
+        <div class="row" style="gap:6px;margin-top:4px">${st.allowed.map(x => { const i = st.info[x.k], cls = { ok: "ok", na: "info", due: "bad", none: "warn", req: "info" }[i.state];
           return `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E" title="${esc(i.text)}"><input type="checkbox" style="width:auto" data-test="${esc(b.key)}|${x.k}" ${st.sel[x.k] ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label} <span class="tag ${cls}">${i.state === "ok" ? "RTA OK" : i.state === "na" ? "N/A" : i.state === "req" ? "always" : i.state === "none" ? "no RTA" : "due"}</span></label>`; }).join("")}</div>
-        <div class="muted" style="font-size:11px;margin-top:2px">${TESTS.filter(x => !x.lock).map(x => `${x.label}: ${esc(st.info[x.k].text)}`).join(" · ")}</div></td>
+        <div class="muted" style="font-size:11px;margin-top:2px">${st.allowed.filter(x => !x.lock).map(x => `${x.label}: ${esc(st.info[x.k].text)}`).join(" · ")}${st.allowed.some(x => x.k === "micro") ? " · Microbial is required on vape batches (Rule 4-215(C), (E)(1))" : ""}${st.allowed.some(x => x.k === "myco") ? "" : " · Mycotoxins not required (no untested wet whole plant in this batch)"}</div></td>
         <td><input class="sm" style="width:210px" data-tag="${esc(sk)}" value="${esc(P.tags[sk] || "")}" placeholder="sample tag ${P.mkt}·last 5"></td><td>${stsHtml}</td>
         <td class="n"><input class="xs" data-smp="${esc(b.key)}" value="${P.samples[b.key] ?? ""}"></td><td></td></tr>`;
     }).join("");
@@ -721,8 +734,8 @@ function drawBatches() {
   const needs = (b, tk) => ["due", "none"].includes(ST[b.key].info[tk].state);       // RTA not achieved, expired or revalidation due
   const target = tk => bs.filter(b => needs(b, tk));
   const allOn = tk => target(tk).length ? target(tk).every(b => ST[b.key].sel[tk]) : bs.every(b => ST[b.key].sel[tk]), someOn = tk => bs.some(b => ST[b.key].sel[tk]);
-  const setAll = (tk, on) => { for (const b of bs) { if (on && !needs(b, tk)) continue; P.tests[b.key][tk] = on; } };
-  $("alltests").innerHTML = TESTS.map(x => `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E"><input type="checkbox" style="width:auto" data-all="${x.k}" ${allOn(x.k) ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label}${!x.lock && someOn(x.k) && !allOn(x.k) ? " <span class='muted'>(some)</span>" : ""}</label>`).join("") +
+  const setAll = (tk, on) => { for (const b of bs) { if (!ST[b.key].allowed.some(x => x.k === tk)) continue; if (on && !needs(b, tk)) continue; P.tests[b.key][tk] = on; } };
+  $("alltests").innerHTML = TESTS.filter(x => bs.some(b => ST[b.key].allowed.includes(x))).map(x => `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E"><input type="checkbox" style="width:auto" data-all="${x.k}" ${allOn(x.k) ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label}${!x.lock && someOn(x.k) && !allOn(x.k) ? " <span class='muted'>(some)</span>" : ""}</label>`).join("") +
     (P.lastTest && !TESTS.find(x => x.k === P.lastTest.tk).lock && (P.lastTest.on ? !allOn(P.lastTest.tk) : someOn(P.lastTest.tk))
       ? ` <button class="mini" id="applyall">${P.lastTest.on ? "Add" : "Remove"} ${TESTS.find(x => x.k === P.lastTest.tk).label} ${P.lastTest.on ? "to every sample RTA doesn't cover" : "from all samples"}</button>` : "");
   document.querySelectorAll("[data-all]").forEach(x => x.onchange = () => { setAll(x.dataset.all, x.checked); P.lastTest = null; redraw4(); });
@@ -1202,7 +1215,7 @@ async function n1Publish(b, e) {
     for (const [i, s] of srcRows.entries()) await ins("vape_oil_sources", { vape_id: vapeId, ...s, sort_order: i }, `Linked ${fmt(s.amount)} g of ${s.oil_producer} oil to ${batchLabel(b)}`, "production_consumption");
     // full-panel tests on this sample go on the Process Validation page so the RTA clock restarts
     const pv = rtaProduct(b.form), stt = sampleTests()[b.key];
-    if (pv) for (const x of TESTS) if (x.rta && !x.follows && stt.sel[x.k] && D.pts.some(s => s.product_id === pv.id && s.test_type === x.rta && s.applicable))
+    if (pv) for (const x of TESTS) if (x.rta && stt.sel[x.k] && D.pts.some(s => s.product_id === pv.id && s.test_type === x.rta && s.applicable))
       await ins("test_results", { product_id: pv.id, test_type: x.rta, sample_date: e.actualDate, batch_ref: P.pbs[b.key], lab: "Kaycha", notes: `Monthly · sample ${shortTag(P.tags["s:" + b.key] || "", mk)} · Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}` },
         `Process Validation: ${pv.name} ${x.label} sample logged ${e.actualDate} (${P.pbs[b.key]})`, "adjustment");
   } catch (err) {
