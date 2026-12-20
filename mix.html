@@ -428,6 +428,14 @@ function sampleTests() {
   }
   return out;
 }
+/* Process validation (RTA) sample: the product is in the PV tracker and the sample carries at least one RTA test.
+   metrc-packages forwards IsProcessValidationTestingSample on testing creates (Chuck, Dec 2026), but the field isn't in
+   METRC's API docs and METRC may ignore it, so after a create we read the package back and say whether it stuck. */
+function pvSample(b) { const s = sampleTests()[b.key]; return !!(rtaProduct(b.form) && TESTS.some(x => x.rta && s.sel[x.k])); }
+async function readPvFlag(label) {
+  const { data } = await n1.from("metrc_api_packages").select("raw").eq("label", label).limit(1);
+  const v = data?.[0]?.raw?.IsProcessValidationTestingSample; return v === true ? true : v === false ? false : null;
+}
 let SHOW_ARCH = false;
 async function listPlans() {
   let rows = []; try { rows = await api("plans", { archived: SHOW_ARCH }); } catch (e) { $("plans").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
@@ -1151,6 +1159,8 @@ async function drawLog() {
         <span style="border-left:1px solid #CFCFDA;height:22px"></span>
         <button class="sec mini" data-act="spreview">Check sample with METRC</button>
         <button class="mini" data-act="smetrc" ${!P.log.test && e.metrc && e.spreview?.ok && !e.smetrc ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : "After the batch is in METRC"}">Push sample to METRC</button>
+        ${pvSample(b) ? `<span class="tag ${e.noPv ? "warn" : "info"}" title="Sample carries RTA tests for ${esc(rtaProduct(b.form)?.name || "")}">${e.noPv ? "PV flag off" : "Process validation sample"}</span>` : ""}
+        ${e.pvFailed && !e.smetrc ? `<button class="sec mini" data-act="nopv">METRC rejected it — try again without the PV flag</button>` : ""}
       </div>
       <div data-out style="margin-top:6px">${logOut(e)}</div></div>`;
   }).join("");
@@ -1239,7 +1249,10 @@ function logOut(e) {
   if (e.spreview) parts.push(e.spreview.error ? `<div class="flags"><div class="b">Sample: ${esc(e.spreview.error)}</div></div>`
     : `<div class="flags">${e.spreview.ok ? `<div class="g">Sample preview passed. Nothing was sent.</div>` : (e.spreview.problems || []).map(p => `<div class="${/source|package/i.test(p.field + p.message) && !e.metrc ? "w" : "b"}">Sample ${esc(p.field)}: ${esc(p.message)}${/source|package/i.test(p.field + p.message) && !e.metrc ? " (expected until the batch package exists in METRC)" : ""}</div>`).join("")}</div>
        <details><summary class="muted">Sample payload</summary><pre style="font-size:11px;white-space:pre-wrap">${esc(JSON.stringify(e.spreview.payload, null, 1))}</pre></details>`);
-  if (e.smetrc) parts.push(`<div class="flags"><div class="g">Sample in METRC: ${esc(JSON.stringify(e.smetrc).slice(0, 200))}</div></div>`);
+  if (e.smetrc) parts.push(`<div class="flags"><div class="g">Sample in METRC: ${esc(JSON.stringify(e.smetrc).slice(0, 200))}</div>${
+    e.pv === true ? `<div class="g">METRC kept the Process Validation flag on this sample.</div>`
+    : e.pv === false || (e.noPv && e.pvWanted) ? `<div class="w">METRC does not show this sample as Process Validation. Open the sample package on the METRC website and tick its Process Validation checkbox.</div>`
+    : e.pvSent ? `<div class="w">Couldn't read the sample back from METRC yet. Check its Process Validation checkbox on the METRC website.</div>` : ""}</div>`);
   if (e.metrc) parts.push(`<div class="flags"><div class="g">METRC: ${esc(JSON.stringify(e.metrc).slice(0, 300))}</div></div>`);
   return parts.join("");
 }
@@ -1254,6 +1267,7 @@ function sampleOutput(b, e) {
   return { tag: P.tags["s:" + b.key], item: "", use_same_item: true, quantity: +P.samples[b.key] || 0, unit_of_measure: "Each", location: e.location,
     actual_date: e.actualDate, note: `Test sample of ${P.tags[b.key]} · Mixing plan #${P.id}`, is_production_batch: false, production_batch_number: null,
     required_lab_test_batches: sampleTests()[b.key].metrc,
+    ...(pvSample(b) && !e.noPv ? { is_process_validation_testing_sample: true } : {}),
     ingredients: [{ package_label: P.tags[b.key], quantity: +P.samples[b.key] || 0, unit_of_measure: "Each" }] };
 }
 async function logAction(k, act, btn) {
@@ -1271,7 +1285,15 @@ async function logAction(k, act, btn) {
       if (P.log.test) throw new Error("Test mode is on.");
       if (!confirm(`Create test sample ${P.tags["s:" + k]} (${P.samples[k]} each from ${P.tags[k]}) for ${sampleTests()[k].labels.join(", ")}?\n\nThis is real and goes out under your METRC login.`)) return;
       const r = await metrcFn({ action: "create", market, kind: "testing", outputs: [sampleOutput(b, e)], client_request_id: crypto.randomUUID() });
-      if (r.error || r.ok === false) e.spreview = { ok: false, problems: r.problems || [{ field: "METRC", message: r.message || r.error }] }; else e.smetrc = r;
+      if (r.error || r.ok === false) { e.spreview = { ok: false, problems: r.problems || [{ field: "METRC", message: r.message || r.error }] }; e.pvFailed = pvSample(b) && !e.noPv; }
+      else {
+        e.smetrc = r; e.pvFailed = false; e.pvWanted = pvSample(b); e.pvSent = e.pvWanted && !e.noPv;
+        if (e.pvSent) {   // did METRC keep the process-validation flag?
+          try { await metrcFn({ action: "refresh", market, labels: [P.tags["s:" + k]] }); e.pv = await readPvFlag(P.tags["s:" + k]); } catch (x) { e.pv = null; }
+        }
+      }
+    } else if (act === "nopv") {
+      e.noPv = true; e.pvFailed = false; e.spreview = null;
     } else if (act === "corr") {
       if (P.log.test) throw new Error("Test mode is on.");
       const card = btn.closest("[data-log]"), g = s => card.querySelector(`[data-c="${s}"]`).value.trim();
