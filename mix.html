@@ -156,8 +156,12 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
 <section class="card step" id="c4">
   <h2>4 · Buckets, jars, tags &amp; PB numbers <small>bucket ≤ 7,500 g incl. terps · jar ≤ 1,650 g</small></h2>
   <div class="kpis" id="kpis"></div>
+  <div class="row" style="margin:6px 0 8px;padding:8px 10px;background:#F4F4F7;border-radius:6px">
+    <label class="row" style="margin:0;color:#1B1A2E"><input type="checkbox" id="autofill" style="width:auto" checked> <b>Autofill tags in order</b> (batch, its sample, next batch…) from the one you type</label>
+    <span style="border-left:1px solid #CFCFDA;height:22px"></span>
+    <span style="color:#1B1A2E" title="Ticking adds the test only to samples whose RTA is not achieved, expired or due for revalidation"><b>Tests on samples RTA doesn't cover:</b></span><span id="alltests" class="row" style="gap:8px"></span></div>
   <div class="scroll"><table id="batches"></table></div>
-  <div class="row" style="margin-top:6px"><label class="row" style="margin:0"><input type="checkbox" id="autofill" style="width:auto" checked> Autofill tags in order (batch, its sample, next batch…) from the one you type</label><button class="sec" id="bcheck">Check tags</button><span id="tagmsg" class="muted"></span></div>
+  <div class="row" style="margin-top:6px"><button class="sec" id="bcheck">Check tags</button><span id="tagmsg" class="muted"></span></div>
   <div class="scroll" style="margin-top:10px"><table id="buckets"></table></div>
   <div class="flags" id="batchflags"></div>
   <div class="row" style="margin-top:10px"><button id="bsave" class="sec">Save plan</button><button id="b4">Build mixer sheet →</button><span id="savemsg" class="muted"></span></div>
@@ -398,7 +402,7 @@ function sampleTests() {
     for (const tst of TESTS) {
       const i = rtaInfo(b, tst, cover); info[tst.k] = i;
       if (tst.lock) sel[tst.k] = true;
-      else if (!(tst.k in sel)) sel[tst.k] = i.state === "due" || i.state === "none";
+      else if (!(tst.k in sel)) sel[tst.k] = false;
     }
     const p = rtaProduct(b.form);
     if (p) for (const tst of TESTS) if (tst.rta && sel[tst.k]) cover[p.id + "|" + tst.rta] = cover[p.id + "|" + tst.rta] || (P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], P.mkt) : batchLabel(b) + " sample");
@@ -525,7 +529,7 @@ async function loadOil(force) {
   $("oil").innerHTML = `<tr><td class="muted">Loading packages from METRC mirror…</td></tr>`;
   let res; try { res = await api("oil", { license: LIC[P.mkt] }); } catch (e) { $("oil").innerHTML = `<tr><td class="err">${esc(e.message)}</td></tr>`; return; }
   const extra = P.oil.filter(o => o.added);                         // packages added by hand stay
-  P.oil = res.rows.filter(r => LINES[P.line].hte ? true : r.kind === "distillate").concat(extra.filter(e => !res.rows.some(r => r.label === e.label)));
+  P.oil = res.rows.filter(r => r.lab !== "TestFailed" && (LINES[P.line].hte ? true : r.kind === "distillate")).concat(extra.filter(e => !res.rows.some(r => r.label === e.label)));
   $("oilsync").textContent = `METRC mirror synced ${res.synced ? new Date(res.synced).toLocaleString() : "?"} · ${LIC[P.mkt]}`;
   if (!P.oilOrder.length) P.oilOrder = P.oil.slice().sort((a, b) => a.g - b.g).map(r => r.label);
   for (const r of P.oil) if (!P.oilOrder.includes(r.label)) P.oilOrder.push(r.label);
@@ -663,7 +667,8 @@ function drawBatches() {
   const pbCount = {}; bs.forEach(b => pbCount[P.pbs[b.key]] = (pbCount[P.pbs[b.key]] || 0) + 1);
   const ST = sampleTests();
   if (D.rtaErr) flags.push(["w", `RTA status didn't load from the N1 app (${D.rtaErr}) — every test defaults to on.`]);
-  for (const b of bs) for (const x of TESTS) if (!x.lock && !ST[b.key].sel[x.k] && ST[b.key].info[x.k].state === "due") flags.push(["b", `${skuTitle(b)} ${b.short} sample: ${x.label} is off but RTA doesn't cover it (${ST[b.key].info[x.k].text}).`]);
+  { const gaps = {}; for (const b of bs) for (const x of TESTS) if (!x.lock && !ST[b.key].sel[x.k] && ["due", "none"].includes(ST[b.key].info[x.k].state)) (gaps[x.label] = gaps[x.label] || []).push(`${baseName(b.name)} ${b.short}`);
+    for (const [lab, list] of Object.entries(gaps)) flags.push(["w", `${lab} isn't ticked, and RTA doesn't cover it for: ${list.join(", ")}. Tick it if this run needs the full panel.`]); }
   $("batches").innerHTML = `<tr><th>Batch (app name)</th><th>SKU</th><th class="n">Units</th><th class="n">Oil g</th><th class="n">Jars</th><th>METRC tag (last 5 or full)</th><th>Tag check</th><th class="n">Sample units</th><th>PB number</th></tr>` +
     bs.map(b => {
       const st = ST[b.key], sk = "s:" + b.key, sts = P.tagState[sk];
@@ -696,7 +701,16 @@ function drawBatches() {
     redraw4(); });
   document.querySelectorAll("[data-smp]").forEach(x => x.onchange = () => { P.samples[x.dataset.smp] = x.value.trim() === "" ? "" : +x.value; redraw4(); });
   document.querySelectorAll("[data-pb]").forEach(x => x.onchange = () => { P.pbs[x.dataset.pb] = x.value.trim().toUpperCase(); redraw4(); });
-  document.querySelectorAll("[data-test]").forEach(x => x.onchange = () => { const [k, tk] = x.dataset.test.split("|"); P.tests[k][tk] = x.checked; redraw4(); });
+  document.querySelectorAll("[data-test]").forEach(x => x.onchange = () => { const d = x.dataset.test, cut = d.lastIndexOf("|"), k = d.slice(0, cut), tk = d.slice(cut + 1); P.tests[k][tk] = x.checked; P.lastTest = { tk, on: x.checked }; redraw4(); });
+  const needs = (b, tk) => ["due", "none"].includes(ST[b.key].info[tk].state);       // RTA not achieved, expired or revalidation due
+  const target = tk => bs.filter(b => needs(b, tk));
+  const allOn = tk => target(tk).length ? target(tk).every(b => ST[b.key].sel[tk]) : bs.every(b => ST[b.key].sel[tk]), someOn = tk => bs.some(b => ST[b.key].sel[tk]);
+  const setAll = (tk, on) => { for (const b of bs) { if (on && !needs(b, tk)) continue; P.tests[b.key][tk] = on; } };
+  $("alltests").innerHTML = TESTS.map(x => `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E"><input type="checkbox" style="width:auto" data-all="${x.k}" ${allOn(x.k) ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label}${!x.lock && someOn(x.k) && !allOn(x.k) ? " <span class='muted'>(some)</span>" : ""}</label>`).join("") +
+    (P.lastTest && !TESTS.find(x => x.k === P.lastTest.tk).lock && (P.lastTest.on ? !allOn(P.lastTest.tk) : someOn(P.lastTest.tk))
+      ? ` <button class="mini" id="applyall">${P.lastTest.on ? "Add" : "Remove"} ${TESTS.find(x => x.k === P.lastTest.tk).label} ${P.lastTest.on ? "to every sample RTA doesn't cover" : "from all samples"}</button>` : "");
+  document.querySelectorAll("[data-all]").forEach(x => x.onchange = () => { setAll(x.dataset.all, x.checked); P.lastTest = null; redraw4(); });
+  if ($("applyall")) $("applyall").onclick = () => { setAll(P.lastTest.tk, P.lastTest.on); P.lastTest = null; redraw4(); };
 }
 $("bcheck").onclick = async () => {
   const bs = batches(), mk = P.mkt === "R" ? "rec" : "med"; $("tagmsg").textContent = "Checking…";
