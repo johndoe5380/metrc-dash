@@ -497,6 +497,30 @@ function oilCalc() {
   const estThc = usedG ? Object.entries(used).reduce((s, [l, g]) => s + g * (rows[l].potency?.thc || 0), 0) / usedG * (1 - terp) : null;
   return { total, base, h, why, needH, needD, shortH: dH.short, shortD: dD.short, used, rows, dist, hte, estThc };
 }
+function oilFlags(c, flags, vireo, rows) {
+  if (c.shortD > 0.5) flags.unshift(["b", `Not enough ${LINES[P.line].hte ? "distillate" : "oil"} selected — short ${fmt(c.shortD)} g.`]);
+  if (c.shortH > 0.5) flags.unshift(["b", `Not enough HTE selected — short ${fmt(c.shortH)} g.`]);
+  if (LINES[P.line].hte) {
+    flags.unshift([c.why && !c.why.startsWith("distillate alone") ? "w" : "g", `Base split: ${fmt(c.needD)} g distillate + ${fmt(c.needH)} g HTE (${(c.h * 100).toFixed(1)}% HTE). Est. ${c.estThc != null ? c.estThc.toFixed(1) : "?"}% Total THC after terps (target ${P.jbt}%).` + (c.why ? " " + c.why : "")]);
+  } else if (c.estThc != null) flags.push(["g", `Est. ${c.estThc.toFixed(1)}% Total THC after ${P.terp}% terps (from package tests).`]);
+  if (vireo && prepayDrawn() != null) flags.push(["g", `Vireo 300kg prepay so far: ${fmt(prepayDrawn())} g drawn of 300,000 g (${fmt(300000 - prepayDrawn())} g left), from the N1 app's prepay input.`]);
+  if (vireo) { const pre = Object.entries(c.used).filter(([l]) => (P.oilSrc[l]?.kind || "prepay") === "prepay"); const g = pre.reduce((s, [, v]) => s + v, 0);
+    if (g) flags.push(["g", `This plan puts ${fmt(g)} g of N1 oil toward Vireo's 300kg prepay (${pre.map(([l, v]) => `${shortTag(l, P.mkt)} ${fmt(v)} g`).join(", ")}). The rest of each package stays N1's.`]); }
+  for (const l of Object.keys(P.oilCap)) if (P.oilSel[l] && c.rows[l] && P.oilCap[l] > c.rows[l].g) flags.push(["w", `${shortTag(l, P.mkt)}: use-up-to ${fmt(P.oilCap[l])} g is more than the ${fmt(c.rows[l].g)} g on hand.`]);
+  if (vireo) for (const l of Object.keys(P.oilSel)) if (P.oilSel[l] && (P.oilSrc[l]?.kind || "prepay") === "third" && !(P.oilSrc[l]?.name ?? rows[l]?.shipper)) flags.push(["b", `${shortTag(l, P.mkt)}: enter the 3rd party's name.`]);
+  $("oilflags").innerHTML = flags.map(([k, m]) => `<div class="${k}">${esc(m)}</div>`).join("");
+}
+/* refresh numbers only (no redraw), so typing a cap never swallows the next click */
+function oilNumbers() {
+  const c = oilCalc(), vireo = LINES[P.line].owner === "vireo";
+  document.querySelectorAll("#oil [data-u]").forEach(td => { const u = c.used[td.dataset.u] || 0; td.textContent = u ? fmt(u) : ""; });
+  document.querySelectorAll("#oil [data-left]").forEach(td => { const l = td.dataset.left, u = c.used[l] || 0; td.textContent = P.oilSel[l] ? fmt(c.rows[l].g - u) : ""; });
+  const tot = $("oiltotu"); if (tot) tot.textContent = fmt(Object.values(c.used).reduce((a, b) => a + b, 0));
+  const flags = [];
+  for (const l of Object.keys(P.oilSel)) { const r = c.rows[l]; if (!P.oilSel[l] || !r) continue;
+    if ((r.hold || r.lab !== "TestPassed") && !P.oilAck[l]) flags.push(["b", `${shortTag(l, P.mkt)} (${r.item}) is ${r.hold ? "on hold" : (r.lab || "untested")} — tick "use anyway" if you mean to.`]); }
+  oilFlags(c, flags, vireo, c.rows);
+}
 function drawOil() {
   const c = oilCalc(), flags = [], rows = c.rows, vireo = LINES[P.line].owner === "vireo";
   const labState = r => r.hold ? `<span class="tag bad">On hold</span>` : r.lab === "TestPassed" ? `<span class="tag ok">Passed</span>` : r.lab === "TestFailed" ? `<span class="tag bad">Failed</span>` : /Submitted|Testing/i.test(r.lab || "") ? `<span class="tag warn">In testing</span>` : `<span class="tag warn">${esc(r.lab || "No result")}</span>`;
@@ -515,27 +539,18 @@ function drawOil() {
         <td title="${esc(l)}">${shortTag(l, P.mkt)}</td><td>${esc(r.item)}<div class="muted">${r.shipper ? "Received from " + esc(r.shipper) : "Made by N1"}</div>${r.note ? `<div class="muted" style="color:#0B8EC0">METRC note: ${esc(r.note)}</div>` : ""}</td><td>${isHte(r) ? "HTE / live terp" : "Distillate"}</td>
         <td class="n">${fmt(r.g)}</td><td class="n">${r.potency?.thc ?? "–"}${r.potency?.level ? "*" : ""}</td>
         <td>${labState(r)}${bad && on ? `<label style="display:inline;margin-left:6px"><input type="checkbox" data-ack="${l}" ${P.oilAck[l] ? "checked" : ""} style="width:auto"> use anyway</label>` : ""}</td>
-        <td class="n">${on ? `<input class="xs" style="width:80px" data-cap="${l}" value="${P.oilCap[l] || ""}" placeholder="all">` : ""}</td><td class="n">${u ? fmt(u) : ""}</td><td class="n">${on ? fmt(r.g - u) : ""}</td>
+        <td class="n">${on ? `<input class="xs" style="width:80px" data-cap="${l}" value="${P.oilCap[l] || ""}" placeholder="all">` : ""}</td><td class="n" data-u="${l}">${u ? fmt(u) : ""}</td><td class="n" data-left="${l}">${on ? fmt(r.g - u) : ""}</td>
         <td>${inapp ? `<span class="tag ok">In app</span>` : `<span class="tag warn">Not in app</span>`}</td>
         ${vireo ? `<td>${on ? `<select data-src="${l}" style="width:auto"><option value="prepay" ${src.kind === "prepay" ? "selected" : ""}>Vireo 300kg prepay (N1 oil)</option><option value="third" ${src.kind === "third" ? "selected" : ""}>3rd party oil bought by Vireo</option></select>
            ${src.kind === "third" ? `<input data-srcn="${l}" value="${esc(src.name)}" placeholder="3rd party name" style="margin-top:4px">` : ""}` : ""}</td>` : ""}</tr>`;
     }).join("") +
-    `<tr class="tot"><td colspan="5">Selected</td><td class="n">${fmt(Object.keys(P.oilSel).filter(l => P.oilSel[l] && rows[l]).reduce((s, l) => s + rows[l].g, 0))}</td><td></td><td></td><td></td><td class="n">${fmt(Object.values(c.used).reduce((a, b) => a + b, 0))}</td><td colspan="${vireo ? 3 : 2}">needed ${fmt(c.base)} g oil</td></tr>`;
-  if (c.shortD > 0.5) flags.unshift(["b", `Not enough ${LINES[P.line].hte ? "distillate" : "oil"} selected — short ${fmt(c.shortD)} g.`]);
-  if (c.shortH > 0.5) flags.unshift(["b", `Not enough HTE selected — short ${fmt(c.shortH)} g.`]);
-  if (LINES[P.line].hte) {
-    flags.unshift([c.why && !c.why.startsWith("distillate alone") ? "w" : "g", `Base split: ${fmt(c.needD)} g distillate + ${fmt(c.needH)} g HTE (${(c.h * 100).toFixed(1)}% HTE). Est. ${c.estThc != null ? c.estThc.toFixed(1) : "?"}% Total THC after terps (target ${P.jbt}%).` + (c.why ? " " + c.why : "")]);
-  } else if (c.estThc != null) flags.push(["g", `Est. ${c.estThc.toFixed(1)}% Total THC after ${P.terp}% terps (from package tests).`]);
-  if (vireo && prepayDrawn() != null) flags.push(["g", `Vireo 300kg prepay so far: ${fmt(prepayDrawn())} g drawn of 300,000 g (${fmt(300000 - prepayDrawn())} g left), from the N1 app's prepay input.`]);
-  if (vireo) { const pre = Object.entries(c.used).filter(([l]) => (P.oilSrc[l]?.kind || "prepay") === "prepay"); const g = pre.reduce((s, [, v]) => s + v, 0);
-    if (g) flags.push(["g", `This plan puts ${fmt(g)} g of N1 oil toward Vireo's 300kg prepay (${pre.map(([l, v]) => `${shortTag(l, P.mkt)} ${fmt(v)} g`).join(", ")}). The rest of each package stays N1's.`]); }
-  for (const l of Object.keys(P.oilCap)) if (P.oilSel[l] && c.rows[l] && P.oilCap[l] > c.rows[l].g) flags.push(["w", `${shortTag(l, P.mkt)}: use-up-to ${fmt(P.oilCap[l])} g is more than the ${fmt(c.rows[l].g)} g on hand.`]);
-  if (vireo) for (const l of Object.keys(P.oilSel)) if (P.oilSel[l] && (P.oilSrc[l]?.kind || "prepay") === "third" && !(P.oilSrc[l]?.name ?? rows[l]?.shipper)) flags.push(["b", `${shortTag(l, P.mkt)}: enter the 3rd party's name.`]);
-  $("oilflags").innerHTML = flags.map(([k, m]) => `<div class="${k}">${esc(m)}</div>`).join("");
+    `<tr class="tot"><td colspan="5">Selected</td><td class="n">${fmt(Object.keys(P.oilSel).filter(l => P.oilSel[l] && rows[l]).reduce((s, l) => s + rows[l].g, 0))}</td><td></td><td></td><td></td><td class="n" id="oiltotu">${fmt(Object.values(c.used).reduce((a, b) => a + b, 0))}</td><td colspan="${vireo ? 3 : 2}">needed ${fmt(c.base)} g oil</td></tr>`;
+  oilFlags(c, flags, vireo, rows);
+
   const mv = (l, d) => { const i = P.oilOrder.indexOf(l), j = i + d; if (j < 0 || j >= P.oilOrder.length) return; [P.oilOrder[i], P.oilOrder[j]] = [P.oilOrder[j], P.oilOrder[i]]; drawOil(); };
   document.querySelectorAll("[data-sel]").forEach(x => x.onchange = () => { P.oilSel[x.dataset.sel] = x.checked; drawOil(); });
   document.querySelectorAll("[data-ack]").forEach(x => x.onchange = () => { P.oilAck[x.dataset.ack] = x.checked; drawOil(); });
-  document.querySelectorAll("[data-cap]").forEach(x => x.onchange = () => { const v = +x.value.replace(/[,g\s]/g, "") || 0; if (v > 0) P.oilCap[x.dataset.cap] = v; else delete P.oilCap[x.dataset.cap]; setTimeout(drawOil, 0); });
+  document.querySelectorAll("[data-cap]").forEach(x => { x.oninput = () => { const v = +x.value.replace(/[,g\s]/g, "") || 0; if (v > 0) P.oilCap[x.dataset.cap] = v; else delete P.oilCap[x.dataset.cap]; oilNumbers(); }; x.onkeydown = ev => { if (ev.key === "Enter") drawOil(); }; });
   document.querySelectorAll("[data-up]").forEach(x => x.onclick = () => mv(x.dataset.up, -1));
   document.querySelectorAll("[data-dn]").forEach(x => x.onclick = () => mv(x.dataset.dn, 1));
   document.querySelectorAll("[data-src]").forEach(x => x.onchange = () => { const l = x.dataset.src; P.oilSrc[l] = { kind: x.value, name: P.oilSrc[l]?.name ?? rows[l].shipper ?? "" }; drawOil(); });
