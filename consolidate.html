@@ -128,17 +128,18 @@ td input.use{width:90px;padding:3px 5px;font-size:12px;text-align:right}
 </main>
 <main id="paneC" style="display:none">
 <div class="card"><h2>1 · Make decarbed crude</h2>
- <p class="note">The whole consolidated package always goes in and is finished afterwards. Same as FD's history: the crude comes out at its weighed amount, the note carries over, and the use-by date is inherited from the source.</p>
+ <p class="note">Add one or more consolidated packages (e.g. two you combined). Each one goes in whole and is finished afterwards. Same as FD's history: the crude comes out at its weighed amount, the note carries over, and the use-by date is inherited from the source.</p>
  <div class="grid">
-  <div class="w4"><label>Pick a consolidated package at FD (or type the tag below) <button class="sec" id="c_pickrefresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label><select id="c_pick"><option value="">Loading list…</option></select><div class="note" id="c_pickinfo"></div></div>
+  <div class="w4"><label>Pick a consolidated package at FD to add (or type the tag below) — add as many as went into this crude <button class="sec" id="c_pickrefresh" type="button" style="padding:2px 8px;font-size:11px">↻</button></label><select id="c_pick"><option value="">Loading list…</option></select><div class="note" id="c_pickinfo"></div></div>
   <div><label>Consolidated package — last 5 digits</label><input id="c_src" inputmode="numeric" maxlength="5" placeholder="e.g. 04452"><div class="note" id="c_srcfull"></div></div>
-  <div style="align-self:end"><button id="c_load">Look up live</button></div>
-  <div class="w2" style="align-self:end" id="c_srcinfo"></div>
+  <div style="align-self:end"><button id="c_load">Look up &amp; add</button></div>
+  <div class="w2"></div>
+  <div class="w4" id="c_srcinfo"></div>
  </div>
  <div id="c_srcmsg"></div>
  <div class="grid" style="margin-top:8px">
-  <div><label>Uses all of consolidated (auto)</label><input id="c_take" readonly style="background:#F4F4F7"></div>
-  <div><label>Consolidated package</label><input value="Finished after (always)" readonly style="background:#F4F4F7"></div>
+  <div><label>Total consolidated in (auto)</label><input id="c_take" readonly style="background:#F4F4F7"></div>
+  <div><label>Consolidated package</label><input value="All finished after (always)" readonly style="background:#F4F4F7"></div>
   <div><label>New crude tag — last 5 digits</label><input id="c_newtag" inputmode="numeric" maxlength="5"><div class="note" id="c_newtagfull"></div></div>
   <div><label>Crude weight out (g)</label><input id="c_out" inputmode="decimal" placeholder="e.g. 8474.5"></div>
   <div><label>Item</label><input id="c_item" value="Decarbed Crude"></div>
@@ -706,7 +707,7 @@ $("b_send").onclick = async () => {
 };
 
 /* ---------- Tab C: decarbed crude + test sample ---------- */
-const C = { src: null, verified: false, lic: "404R-00301" };
+const C = { src: null, srcs: [], verified: false, lic: "404R-00301", autoNote: "" };
 ["c_date", "t_date"].forEach(id => $(id).value = $("date").value);
 ["c_src", "c_newtag", "t_src", "t_newtag"].forEach(id => $(id).addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5); const t = tagFrom(e.target.value); $(id + "full").textContent = t ? "Full tag: " + t : ""; }));
 async function live(labels) {
@@ -723,18 +724,30 @@ const cInv = () => { C.verified = false; $("c_approve").style.display = "none"; 
 ["c_newtag", "c_out", "c_item", "c_loc", "c_date", "c_note"].forEach(id => $(id).addEventListener("input", cInv));
 const yieldTxt = () => { const tk = Number($("c_take").value), o = Number($("c_out").value); $("c_yield").textContent = tk > 0 && o > 0 ? `Yield ${fmt(100 * o / tk, 2)}% (${fmt(o, 1)} g crude from ${fmt(tk, 1)} g)` : ""; };
 ["c_take", "c_out"].forEach(id => $(id).addEventListener("input", yieldTxt));
+function cSrcRender() {
+  C.src = C.srcs[0] || null;
+  const tot = C.srcs.reduce((t, x) => t + Number(x.qty), 0);
+  $("c_take").value = C.srcs.length ? Math.round(tot * 1000) / 1000 : "";
+  $("c_srcinfo").innerHTML = C.srcs.length ? `<table><tr><th>Consolidated tag</th><th>Item</th><th class="n">Qty (all used)</th><th>Location</th><th>Lab / use-by</th><th></th></tr>` +
+    C.srcs.map((x, i) => `<tr><td>${esc(x.label)}</td><td>${esc(x.item)}</td><td class="n">${both(x.qty, x.uom)}</td><td>${esc(x.location || "")}</td><td class="note">${esc(x.lab || "")} · ${esc(x.use_by || "—")}</td><td><button class="sec" data-crm="${i}" type="button" style="padding:2px 8px;font-size:11px">Remove</button></td></tr>`).join("") +
+    (C.srcs.length > 1 ? `<tr><td colspan="2"><b>${C.srcs.length} packages combined</b></td><td class="n">${both(tot, C.srcs[0].uom)}</td><td colspan="3"></td></tr>` : "") + `</table>` : "";
+  const notes = [...new Set(C.srcs.map(x => (x.note || "").trim()).filter(Boolean))].join(" + ");
+  if (!$("c_note").value.trim() || $("c_note").value === C.autoNote) { $("c_note").value = notes; C.autoNote = notes; }
+  $("c_verify").disabled = !C.srcs.length; cInv(); yieldTxt();
+}
+$("c_srcinfo").addEventListener("click", e => { const i = e.target.dataset.crm; if (i == null) return; C.srcs.splice(Number(i), 1); cSrcRender(); msg("c_srcmsg", "", ""); });
 $("c_load").onclick = async () => {
   const t = tagFrom($("c_src").value); if (!t) return msg("c_srcmsg", "e", "Enter the consolidated package's last 5 digits.");
+  if (C.srcs.some(x => x.label === t)) return msg("c_srcmsg", "i", `${t} is already added.`);
   msg("c_srcmsg", "i", "Looking it up live in METRC…");
   try {
     const x = (await live([t]))[0];
-    if (x.status !== "200" || !x.label) { C.src = null; $("c_verify").disabled = true; return msg("c_srcmsg", "e", `${t} isn't at FD Production.`); }
-    C.src = x; cInv();
-    $("c_srcinfo").innerHTML = `<b>${esc(x.item)}</b> · ${fmt(x.qty, 2)} ${esc(x.uom)} · ${esc(x.location)}<br><span class="note">Use-by ${esc(x.use_by || "—")} · lab ${esc(x.lab || "")}</span>`;
-    $("c_take").value = x.qty; if (!$("c_note").value) $("c_note").value = x.note || "";
-    const bad = x.finished === "true" ? "It's already finished." : x.on_hold === "true" ? "It's on hold." : Number(x.qty) <= 0 ? "It's empty." : "";
-    msg("c_srcmsg", bad ? "e" : "o", bad || `Found. All ${fmt(x.qty, 2)} ${esc(x.uom)} will be used and the package finished.`);
-    $("c_verify").disabled = !!bad; yieldTxt();
+    if (x.status !== "200" || !x.label) return msg("c_srcmsg", "e", `${t} isn't at FD Production.`);
+    const bad = x.finished === "true" ? "It's already finished." : x.on_hold === "true" ? "It's on hold." : Number(x.qty) <= 0 ? "It's empty." : (C.srcs.length && x.uom !== C.srcs[0].uom) ? `It's in ${x.uom}, the others are in ${C.srcs[0].uom}.` : "";
+    if (bad) return msg("c_srcmsg", "e", `${esc(t)}: ${bad}`);
+    C.srcs.push(x); cSrcRender();
+    msg("c_srcmsg", "o", `Added ${esc(x.label)} (${fmt(x.qty, 2)} ${esc(x.uom)}). ${C.srcs.length > 1 ? C.srcs.length + " consolidated packages will go into this crude and all be finished." : "All of it will be used and the package finished. Add another if you combined packages."}`);
+    $("c_src").value = ""; $("c_srcfull").textContent = "";
   } catch (e) { msg("c_srcmsg", "e", esc(e.message)); }
 };
 function cPayload() {
@@ -742,29 +755,31 @@ function cPayload() {
   return [{ Tag: tagFrom($("c_newtag").value), Location: $("c_loc").value, Sublocation: null, Item: $("c_item").value.trim(),
     Quantity: Number($("c_out").value), UnitOfMeasure: "Grams", PatientLicenseNumber: null, Note: n || null,
     IsProductionBatch: false, ProductionBatchNumber: null, IsDonation: false, ProductRequiresRemediation: false, UseSameItem: false,
-    ActualDate: $("c_date").value, Ingredients: [{ Package: C.src.label, Quantity: Number($("c_take").value), UnitOfMeasure: C.src.uom }] }];
+    ActualDate: $("c_date").value, Ingredients: C.srcs.map(x => ({ Package: x.label, Quantity: Number(x.qty), UnitOfMeasure: x.uom })) }];
 }
 $("c_verify").onclick = async () => {
   const nt = tagFrom($("c_newtag").value), take = Number($("c_take").value), out = Number($("c_out").value);
-  if (!C.src) return msg("c_verifymsg", "e", "Look up the consolidated package first.");
+  if (!C.srcs.length) return msg("c_verifymsg", "e", "Add at least one consolidated package first.");
   if (!nt) return msg("c_verifymsg", "e", "Enter the new crude tag.");
   if (!(take > 0) || !(out > 0)) return msg("c_verifymsg", "e", "Enter the amount taken and the crude weight out.");
   if (!$("c_date").value) return msg("c_verifymsg", "e", "Enter the package date.");
   msg("c_verifymsg", "i", "Checking live in METRC…");
   try {
-    const [s, n] = await live([C.src.label, nt]); const probs = [];
-    if (s.status !== "200" || s.finished === "true") probs.push("Consolidated package is no longer active.");
-    else if (Number(s.qty) + 1e-9 < take) probs.push(`Consolidated package only has ${s.qty} ${s.uom}.`);
+    const res = await live([...C.srcs.map(x => x.label), nt]), n = res[res.length - 1]; const probs = []; let changed = false;
+    res.slice(0, -1).forEach((r, i) => { const x = C.srcs[i];
+      if (r.status !== "200" || r.finished === "true") return probs.push(`${x.label} is no longer active.`);
+      if (Math.abs(Number(r.qty) - Number(x.qty)) >= 0.001) { changed = true; probs.push(`${x.label} changed to ${r.qty} ${r.uom} since lookup — updated; check the crude weight and run the check again.`); }
+      C.srcs[i] = r; });
     if (n.status === "200" && n.label) probs.push(`New tag ${nt} is already in use.`);
-    if (out > take && s.uom === "Grams") probs.push("Crude out is more than consolidated in — check the numbers.");
-    const full = Math.abs(Number(s.qty) - take) < 0.001;
-    if (!full) { $("c_take").value = s.qty; probs.push(`Consolidated package changed to ${s.qty} ${s.uom} since lookup — updated; check the crude weight and run the check again.`); }
+    if (changed) cSrcRender();
+    const takeNow = Number($("c_take").value);
+    if (out > takeNow && C.srcs[0].uom === "Grams") probs.push("Crude out is more than consolidated in — check the numbers.");
     if (probs.length) { cInv(); return msg("c_verifymsg", "e", probs.join("<br>")); }
-    C.src = s; C.verified = true; msg("c_verifymsg", "o", "All good — consolidated package is live and the new tag is unused.");
+    C.src = C.srcs[0]; C.verified = true; msg("c_verifymsg", "o", `All good — ${C.srcs.length > 1 ? "all " + C.srcs.length + " consolidated packages are" : "consolidated package is"} live and the new tag is unused.`);
     const p = cPayload()[0];
-    $("c_summary").innerHTML = `<table><tr><th>New crude tag</th><th>Item</th><th class="n">Out</th><th>From</th><th class="n">In</th><th class="n">Yield</th><th>Location</th><th>Date</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n">${both(out, "Grams")}</td><td>${esc(C.src.label)}</td><td class="n">${both(take, C.src.uom)}</td><td class="n">${C.src.uom === "Grams" ? fmt(100 * out / take, 2) + "%" : ""}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td></tr></table>`;
+    $("c_summary").innerHTML = `<table><tr><th>New crude tag</th><th>Item</th><th class="n">Out</th><th>From</th><th class="n">In</th><th class="n">Yield</th><th>Location</th><th>Date</th></tr><tr><td>${esc(p.Tag)}</td><td>${esc(p.Item)}</td><td class="n">${both(out, "Grams")}</td><td>${C.srcs.map(x => esc(x.label)).join("<br>")}</td><td class="n">${both(take, C.src.uom)}</td><td class="n">${C.src.uom === "Grams" ? fmt(100 * out / take, 2) + "%" : ""}</td><td>${esc(p.Location)}</td><td>${p.ActualDate}</td></tr></table>`;
     $("c_payload").textContent = JSON.stringify(cPayload(), null, 1);
-    $("c_okfin").textContent = " and finishing " + C.src.label + " (all " + fmt(take, 2) + " " + C.src.uom + " used), dated " + p.ActualDate;
+    $("c_okfin").textContent = " and finishing " + C.srcs.map(x => x.label).join(", ") + " (all " + fmt(take, 2) + " " + C.src.uom + " used), dated " + p.ActualDate;
     $("c_ok").checked = false; $("c_ok").disabled = false; $("c_send").disabled = true; $("c_approve").style.display = ""; msg("c_sendmsg", "", "");
   } catch (e) { msg("c_verifymsg", "e", esc(e.message)); }
 };
@@ -775,11 +790,11 @@ $("c_send").onclick = async () => {
   const p = cPayload(); const stamp = new Date().toISOString();
   try {
     msg("c_sendmsg", "i", "Creating decarbed crude…");
-    const c = await cWrite("POST", "/packages/v2/", p, `Alex approved via METRC Batching Tool (crude) ${stamp}: create ${p[0].Tag} from ${C.src.label}`);
+    const c = await cWrite("POST", "/packages/v2/", p, `Alex approved via METRC Batching Tool (crude) ${stamp}: create ${p[0].Tag} from ${C.srcs.map(x => x.label).join(", ")}`);
     if (c.status !== 200) return msg("c_sendmsg", "e", `METRC refused the crude package (HTTP ${c.status}). Nothing was finished.<br><code>${esc(c.body)}</code>`);
     let f = { status: 200, log: "—" };
-    { msg("c_sendmsg", "i", "Crude created. Finishing consolidated package…"); f = await cWrite("PUT", "/packages/v2/finish", [{ Label: C.src.label, ActualDate: p[0].ActualDate }], `Alex approved via METRC Batching Tool (crude) ${stamp}: finish ${C.src.label}`); }
-    if (f.status !== 200) return msg("c_sendmsg", "e", `Crude ${esc(p[0].Tag)} was created, but finishing ${esc(C.src.label)} failed (HTTP ${f.status}). Finish it in METRC.<br><code>${esc(f.body)}</code>`);
+    { msg("c_sendmsg", "i", `Crude created. Finishing ${C.srcs.length} consolidated package(s)…`); f = await cWrite("PUT", "/packages/v2/finish", C.srcs.map(x => ({ Label: x.label, ActualDate: p[0].ActualDate })), `Alex approved via METRC Batching Tool (crude) ${stamp}: finish ${C.srcs.map(x => x.label).join(", ")}`); }
+    if (f.status !== 200) return msg("c_sendmsg", "e", `Crude ${esc(p[0].Tag)} was created, but finishing ${esc(C.srcs.map(x => x.label).join(", "))} failed (HTTP ${f.status}). Finish it in METRC.<br><code>${esc(f.body)}</code>`);
     const v = (await live([p[0].Tag]))[0];
     try { await rq("kick", { license: C.lic }); } catch (e) {}
     msg("c_sendmsg", "o", `<b>Created ${esc(p[0].Tag)}</b>: ${esc(v?.item)} · ${esc(v?.qty)} ${esc(v?.uom)} · ${esc(v?.location)} · use-by ${esc(v?.use_by || "—")}. Consolidated package finished. Logged (#${c.log}, #${f.log}). Step 2 is filled in for a test sample.`);
@@ -861,7 +876,7 @@ async function srcLoad(kind) {
 }
 $("c_pick").onchange = () => { const x = SRC.consolidated[$("c_pick").value]; if (!x) return;
   $("c_src").value = x.label.slice(-5); $("c_src").dispatchEvent(new Event("input"));
-  $("c_note").value = x.note || ""; $("c_pickinfo").textContent = `Grown by ${x.growers || "—"} · harvests: ${x.harvests || "—"}`; $("c_load").onclick(); };
+  $("c_pickinfo").textContent = `Last added: grown by ${x.growers || "—"} · harvests: ${x.harvests || "—"}`; $("c_load").onclick(); };
 $("t_pick").onchange = () => { const x = SRC.crude[$("t_pick").value]; if (!x) return;
   $("t_src").value = x.label.slice(-5); $("t_src").dispatchEvent(new Event("input"));
   $("t_batch").value = x.qty; tManual = false; $("t_note").value = x.note || "";
@@ -935,7 +950,7 @@ $("t_verify").onclick = async () => {
     if (n.status === "200" && n.label) probs.push(`Sample tag ${nt} is already in use.`);
     if (probs.length) { tInv(); return msg("t_verifymsg", "e", probs.join("<br>")); }
     T.src = s; T.verified = true; if (!$("t_note").value) $("t_note").value = s.note || "";
-    try { const labels = [s.label, C.src?.label].filter(Boolean);
+    try { const labels = [s.label, ...C.srcs.map(x => x.label)].filter(Boolean);
       const mf = (await rq("micro_fail", { labels }));
       if (mf !== PV.microFail) { PV.microFail = mf; if (mf) { document.querySelectorAll(".tt").forEach(x => { if (x.dataset.n === "Microbial Contaminant") x.checked = true; }); tCalc(); } pvApply(); }
     } catch (e) {}
