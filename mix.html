@@ -157,7 +157,7 @@ tr.tot td{font-weight:700;background:#EEF0F5!important}tr.hi td{background:var(-
   <h2>4 · Buckets, jars, tags &amp; PB numbers <small>bucket ≤ 7,500 g incl. terps · jar ≤ 1,650 g</small></h2>
   <div class="kpis" id="kpis"></div>
   <div class="scroll"><table id="batches"></table></div>
-  <div class="row" style="margin-top:6px"><button class="sec" id="bcheck">Check tags</button><span id="tagmsg" class="muted"></span></div>
+  <div class="row" style="margin-top:6px"><label class="row" style="margin:0"><input type="checkbox" id="autofill" style="width:auto" checked> Autofill tags in order (batch, its sample, next batch…) from the one you type</label><button class="sec" id="bcheck">Check tags</button><span id="tagmsg" class="muted"></span></div>
   <div class="scroll" style="margin-top:10px"><table id="buckets"></table></div>
   <div class="flags" id="batchflags"></div>
   <div class="row" style="margin-top:10px"><button id="bsave" class="sec">Save plan</button><button id="b4">Build mixer sheet →</button><span id="savemsg" class="muted"></span></div>
@@ -314,14 +314,14 @@ async function api(cmd, args = {}) {
 }
 
 /* ---------- state ---------- */
-let D = { terps: [], hist: [], bulk: [], vin: [], user: null };      // N1 app data
+let D = { terps: [], hist: [], bulk: [], vin: [], user: null, tp: [], pts: [], tr: [] };      // N1 app data (tp/pts/tr = Process Validation: products, RTA status, test results)
 let P = null;                                                        // current plan
 function newPlan() {
   return { id: null, line: "vireo", mkt: "R", date: new Date().toLocaleDateString("en-CA"), title: "", terp: 6, over: 0, jbt: 75,
            flavors: [], units: {},            // units["flavor|formIdx"] = n
            terpPick: {},                      // flavor -> input_materials.id
            oil: [], oilSel: {}, oilOrder: [], oilAck: {}, oilSrc: {}, oilCap: {},   // oil rows, selection, order, test-ack, vireo designation, use-up-to cap
-           tags: {}, samples: {}, pbs: {}, tagState: {}, status: "planned" };
+           tags: {}, samples: {}, pbs: {}, tagState: {}, tests: {}, status: "planned" };
 }
 
 /* ---------- sign in ---------- */
@@ -349,6 +349,62 @@ async function loadN1() {
     q(n1.from("input_materials").select("id,name,metrc_number,on_hand,purchaser,vendor,received_amounts,material_type,is_archived").ilike("material_type", "%distill%"))
   ]);
   D.terps = D.terps.filter(t => !t.is_archived);
+  try {
+    [D.tp, D.pts, D.tr] = await Promise.all([
+      q(n1.from("test_products").select("id,name,is_archived")),
+      q(n1.from("product_test_status").select("product_id,test_type,applicable,rta_achieved_on,baseline_sample_on")),
+      q(n1.from("test_results").select("product_id,test_type,sample_date,batch_ref").order("sample_date", { ascending: false }).limit(3000))]);
+  } catch (e) { D.rtaErr = e.message; }
+}
+/* ---------- samples: tests + Reduced Testing Allowance (from the N1 app's Process Validation page) ---------- */
+const TESTS = [
+  { k: "pot", label: "POT", metrc: "Potency (Inhaled Product)", lock: true },
+  { k: "rsa", label: "RSA", metrc: "Residual Solvents", rta: "rsa" },
+  { k: "pest", label: "Pesticides", metrc: "Pesticides", rta: "pesticides" },
+  { k: "metals", label: "Heavy metals", metrc: "Elemental Impurities", rta: "metals" },
+  { k: "micro", label: "Microbial", metrc: "Microbial Contaminant", rta: "microbial" },
+  { k: "myco", label: "Mycotoxins", metrc: "Mycotoxin", rta: "microbial", follows: "Microbial" }];
+const RTA_PRODUCT = { "Vireo 510 Cart": "Vireo 1g 510", "Vireo 1G AIO": "Vireo 1g AIO", "Vireo 2G AIO": "Vireo 2g AIO", "Vireo 4G AIO": "Vireo 4g AIO",
+  "Next1 Vape": "Next1 5/10 Cart (Distillate)", "Haze Portal Vape": "Haze Portal (Distillate AIO)", "Juice Box Live Vape": "Haze JuiceBox (Live Vape)" };
+const addDays = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const dayDiff = (a, b) => Math.round((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
+function rtaProduct(form) { const n = RTA_PRODUCT[form]; return D.tp.find(p => p.name === n && !p.is_archived) || null; }
+/* status of one test for one batch's sample; earlier samples in this plan count as the latest full panel */
+function rtaInfo(b, test, planCover) {
+  if (test.lock) return { state: "req", text: "Always" };
+  const p = rtaProduct(b.form), sd = P.date;
+  if (!p) return { state: "none", text: "No Process Validation product for this SKU — test" };
+  const s = D.pts.find(x => x.product_id === p.id && x.test_type === test.rta);
+  const fol = test.follows ? ` (follows ${test.follows})` : "";
+  if (!s) return { state: "none", text: "No RTA record — test" + fol };
+  if (!s.applicable) return { state: "na", text: "Not applicable" + fol };
+  if (!s.rta_achieved_on) return { state: "none", text: "RTA not achieved — test" + fol };
+  const exp = addDays(s.rta_achieved_on, 365);
+  if (exp < sd) return { state: "due", text: `RTA expired ${exp} — test` + fol };
+  const cov = planCover[p.id + "|" + test.rta];
+  if (cov) return { state: "ok", text: `Full panel on ${cov} in this plan covers it` + fol };
+  const last = D.tr.find(r => r.product_id === p.id && r.test_type === test.rta)?.sample_date;
+  if (!last) return { state: "due", text: "No full-panel sample logged — test" + fol };
+  const due = addDays(last, 30), left = dayDiff(due, sd);
+  if (left < 0) return { state: "due", text: `Full panel overdue (last ${last}, due ${due}) — test` + fol };
+  return { state: "ok", text: `RTA OK · last full panel ${last} · next due ${due} (${left} days)` + fol };
+}
+/* tests for every sample, in batch order; applies defaults where the planner hasn't chosen */
+function sampleTests() {
+  const out = {}, cover = {};
+  for (const b of batches()) {
+    P.tests[b.key] = P.tests[b.key] || {};
+    const sel = P.tests[b.key], info = {};
+    for (const tst of TESTS) {
+      const i = rtaInfo(b, tst, cover); info[tst.k] = i;
+      if (tst.lock) sel[tst.k] = true;
+      else if (!(tst.k in sel)) sel[tst.k] = i.state === "due" || i.state === "none";
+    }
+    const p = rtaProduct(b.form);
+    if (p) for (const tst of TESTS) if (tst.rta && sel[tst.k]) cover[p.id + "|" + tst.rta] = cover[p.id + "|" + tst.rta] || (P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], P.mkt) : batchLabel(b) + " sample");
+    out[b.key] = { sel, info, metrc: TESTS.filter(x => sel[x.k]).map(x => x.metrc), labels: TESTS.filter(x => sel[x.k]).map(x => x.label) };
+  }
+  return out;
 }
 async function listPlans() {
   let rows = []; try { rows = await api("plans"); } catch (e) { $("plans").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
@@ -589,6 +645,13 @@ function plan4() {
   return { bs, buckets, c };
 }
 let _r4 = null; function redraw4() { clearTimeout(_r4); _r4 = setTimeout(drawBatches, 0); }
+/* tag + n, keeping the prefix: full 24-char tags step the trailing 9 digits, short entries step the last 5 */
+function nextTag(tag, n) {
+  const m = String(tag).match(/^(.*?)(\d+)$/); if (!m) return tag;
+  const w = tag.length >= 24 ? Math.min(9, m[2].length) : m[2].length, head = tag.slice(0, tag.length - w), num = +tag.slice(-w) + n;
+  return head + String(num).padStart(w, "0");
+}
+function sampleLabel(b) { const t = P.tags["s:" + b.key]; return t ? shortTag(t, P.mkt) : (P.mkt + "_____"); }
 function skuTitle(b) { return (LINES[P.line].owner === "vireo" ? "Vireo " : "") + b.name; }
 function batchLabel(b) { const t = P.tags[b.key]; return t ? shortTag(t, P.mkt) : (P.mkt + "_____"); }
 function drawBatches() {
@@ -598,8 +661,13 @@ function drawBatches() {
   $("kpis").innerHTML = [[fmt(bs.reduce((s, b) => s + b.units, 0)), "units"], [bs.length, "METRC batches"], [buckets.length, "2.5 gal buckets"], [jarCount, "jars"], [fmt(c.total), "g finished oil"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "est. Total THC"]]
     .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
   const pbCount = {}; bs.forEach(b => pbCount[P.pbs[b.key]] = (pbCount[P.pbs[b.key]] || 0) + 1);
+  const ST = sampleTests();
+  if (D.rtaErr) flags.push(["w", `RTA status didn't load from the N1 app (${D.rtaErr}) — every test defaults to on.`]);
+  for (const b of bs) for (const x of TESTS) if (!x.lock && !ST[b.key].sel[x.k] && ST[b.key].info[x.k].state === "due") flags.push(["b", `${skuTitle(b)} ${b.short} sample: ${x.label} is off but RTA doesn't cover it (${ST[b.key].info[x.k].text}).`]);
   $("batches").innerHTML = `<tr><th>Batch (app name)</th><th>SKU</th><th class="n">Units</th><th class="n">Oil g</th><th class="n">Jars</th><th>METRC tag (last 5 or full)</th><th>Tag check</th><th class="n">Sample units</th><th>PB number</th></tr>` +
     bs.map(b => {
+      const st = ST[b.key], sk = "s:" + b.key, sts = P.tagState[sk];
+      const stsHtml = !P.tags[sk] ? `<span class="tag warn">Enter sample tag</span>` : !sts ? `<span class="tag info">Not checked</span>` : sts.ok ? `<span class="tag ok">Available</span>` : `<span class="tag bad">${esc(sts.msg)}</span>`;
       const nj = splitJars(b.g).length, ts = P.tagState[b.key];
       const tsHtml = !P.tags[b.key] ? `<span class="tag warn">Enter tag</span>` : !ts ? `<span class="tag info">Not checked</span>` : ts.ok ? `<span class="tag ok">Available</span>` : `<span class="tag bad">${esc(ts.msg)}</span>`;
       if (pbCount[P.pbs[b.key]] > 1) flags.push(["b", `PB ${P.pbs[b.key]} is used by more than one batch in this plan.`]);
@@ -607,22 +675,33 @@ function drawBatches() {
       if (P.samples[b.key] == null || P.samples[b.key] === "") flags.push(["w", `${b.name} (${b.short}): enter sample units.`]);
       return `<tr><td>${esc(b.name)}</td><td>${esc(b.short)}</td><td class="n">${fmt(b.units)}</td><td class="n">${fmt(b.g)}</td><td class="n">${nj}</td>
         <td><input class="sm" style="width:210px" data-tag="${esc(b.key)}" value="${esc(P.tags[b.key] || "")}" placeholder="${P.mkt}·last 5"></td><td>${tsHtml}</td>
-        <td class="n"><input class="xs" data-smp="${esc(b.key)}" value="${P.samples[b.key] ?? ""}"></td><td><input class="sm" style="width:130px" data-pb="${esc(b.key)}" value="${esc(P.pbs[b.key])}"></td></tr>`;
+        <td class="n"></td><td><input class="sm" style="width:130px" data-pb="${esc(b.key)}" value="${esc(P.pbs[b.key])}"></td></tr>
+      <tr style="background:#F4F9FC"><td colspan="5" style="padding-left:22px"><b>↳ Sample</b> · ${LINES[P.line].owner === "vireo" ? "Vireo " : ""}${esc(baseName(b.name))} ${esc(b.short)} sample
+        <div class="row" style="gap:6px;margin-top:4px">${TESTS.map(x => { const i = st.info[x.k], cls = { ok: "ok", na: "info", due: "bad", none: "warn", req: "info" }[i.state];
+          return `<label class="row" style="gap:3px;margin:0;font-size:12px;color:#1B1A2E" title="${esc(i.text)}"><input type="checkbox" style="width:auto" data-test="${esc(b.key)}|${x.k}" ${st.sel[x.k] ? "checked" : ""} ${x.lock ? "disabled" : ""}>${x.label} <span class="tag ${cls}">${i.state === "ok" ? "RTA OK" : i.state === "na" ? "N/A" : i.state === "req" ? "always" : i.state === "none" ? "no RTA" : "due"}</span></label>`; }).join("")}</div>
+        <div class="muted" style="font-size:11px;margin-top:2px">${TESTS.filter(x => !x.lock).map(x => `${x.label}: ${esc(st.info[x.k].text)}`).join(" · ")}</div></td>
+        <td><input class="sm" style="width:210px" data-tag="${esc(sk)}" value="${esc(P.tags[sk] || "")}" placeholder="sample tag ${P.mkt}·last 5"></td><td>${stsHtml}</td>
+        <td class="n"><input class="xs" data-smp="${esc(b.key)}" value="${P.samples[b.key] ?? ""}"></td><td></td></tr>`;
     }).join("");
   $("buckets").innerHTML = `<tr><th>Bucket</th><th>Flavor</th><th class="n">Oil g</th><th class="n">Terps g</th><th class="n">Total g</th><th>Oil from</th><th>Pours into jars</th></tr>` +
     buckets.map(b => `<tr><td><b>B${b.no}</b></td><td>${esc(b.flavor)}</td><td class="n">${fmt(b.base)}</td><td class="n">${fmt(b.terp)}</td><td class="n">${fmt(b.total)}</td>
       <td>${b.pull.map(p => `${shortTag(p.label, P.mkt)} ${fmt(p.g)} g`).join("<br>")}</td>
       <td>${b.jars.map(j => { const bt = bs.find(x => x.key === j.batch); return `${esc(bt.name)} ${esc(bt.short)} ${batchLabel(bt)} ${j.i} of ${j.n} — ${fmt(j.g)} g`; }).join("<br>")}</td></tr>`).join("");
-  if (bs.some(b => !P.tags[b.key])) flags.unshift(["w", "Enter a METRC tag for every batch, then Check tags."]);
+  if (bs.some(b => !P.tags[b.key] || !P.tags["s:" + b.key])) flags.unshift(["w", "Enter a METRC tag for every batch and its sample, then Check tags."]);
   $("batchflags").innerHTML = flags.map(([k, m]) => `<div class="${k}">${esc(m)}</div>`).join("") || `<div class="g">Plan ties out.</div>`;
-  document.querySelectorAll("[data-tag]").forEach(x => x.onchange = () => { const v = x.value.trim().toUpperCase(); if (v) P.tags[x.dataset.tag] = v; else delete P.tags[x.dataset.tag]; delete P.tagState[x.dataset.tag]; redraw4(); });
+  document.querySelectorAll("[data-tag]").forEach(x => x.onchange = () => {
+    const v = x.value.trim().toUpperCase(), k0 = x.dataset.tag; if (v) P.tags[k0] = v; else delete P.tags[k0]; delete P.tagState[k0];
+    if (v && $("autofill").checked) { const slots = batches().flatMap(b => [b.key, "s:" + b.key]), i0 = slots.indexOf(k0);
+      slots.slice(i0 + 1).forEach((k, n) => { P.tags[k] = nextTag(v, n + 1); delete P.tagState[k]; }); }
+    redraw4(); });
   document.querySelectorAll("[data-smp]").forEach(x => x.onchange = () => { P.samples[x.dataset.smp] = x.value.trim() === "" ? "" : +x.value; redraw4(); });
   document.querySelectorAll("[data-pb]").forEach(x => x.onchange = () => { P.pbs[x.dataset.pb] = x.value.trim().toUpperCase(); redraw4(); });
+  document.querySelectorAll("[data-test]").forEach(x => x.onchange = () => { const [k, tk] = x.dataset.test.split("|"); P.tests[k][tk] = x.checked; redraw4(); });
 }
 $("bcheck").onclick = async () => {
   const bs = batches(), mk = P.mkt === "R" ? "rec" : "med"; $("tagmsg").textContent = "Checking…";
   try {
-    const want = bs.filter(b => P.tags[b.key]);
+    const want = bs.flatMap(b => [{ key: b.key }, { key: "s:" + b.key }]).filter(b => P.tags[b.key]);
     const l5 = [...new Set(want.map(b => last5(P.tags[b.key])))];
     const pool = l5.length ? await q(n1.from("available_tags").select("metrc_number,last_5_digits,market").in("last_5_digits", l5)) : [];
     const full = {};
@@ -665,6 +744,7 @@ $("b4").onclick = async () => {
   const bs = batches();
   const problems = [];
   if (bs.some(b => !P.tagState[b.key]?.ok)) problems.push("every batch needs a checked, available METRC tag");
+  if (bs.some(b => !P.tagState["s:" + b.key]?.ok)) problems.push("every sample needs a checked, available METRC tag");
   if (bs.some(b => P.samples[b.key] == null || P.samples[b.key] === "")) problems.push("sample units for every batch");
   if (problems.length && !confirm("Still missing: " + problems.join("; ") + ".\n\nBuild a draft sheet anyway?")) return;
   try { await savePlan(); } catch (e) { alert("Couldn't save: " + e.message); }
@@ -746,7 +826,7 @@ function niceDate(d) { return new Date(d + "T12:00:00").toLocaleDateString("en-U
 function buildSheet(final) {
   const { bs, buckets, c } = plan4(), L = LINES[P.line], byId = Object.fromEntries(D.terps.map(t => [t.id, t]));
   const mk = P.mkt === "R" ? "REC" : "MED", vireo = L.owner === "vireo", vp = vireo ? "Vireo " : "";
-  const BI = batchInputs(bs, buckets);
+  const BI = batchInputs(bs, buckets), ST = sampleTests();
   const jars = []; buckets.forEach(b => b.jars.forEach(j => { const bt = bs.find(x => x.key === j.batch); jars.push({ ...j, bt, bucket: b.no, lbl: `${esc(skuTitle(bt))} · ${esc(bt.short)} · ${batchLabel(bt)} · ${j.i} of ${j.n} · ${g0(j.g)}` }); }));
   const pullTot = {}; buckets.forEach(b => b.pull.forEach(p => pullTot[p.label] = (pullTot[p.label] || 0) + p.g));
   const terpRows = {}; buckets.forEach(b => { const t = byId[P.terpPick[b.flavor]]; const k = t ? t.name : b.flavor; terpRows[k] = (terpRows[k] || 0) + b.terp; });
@@ -763,7 +843,8 @@ function buildSheet(final) {
     B(KP([[fmt(units), "Units"], [bs.length, "Batches / METRC tags"], [`${buckets.length} · ${jars.length}`, "Buckets · jars"], [c.estThc != null ? c.estThc.toFixed(1) + "%" : "–", "Est. Total THC"]])),
     T(H2("1 · Write on each METRC tag") + `<p class="sm">Each batch is one METRC package. Write the text below on its tag, then stick the tag in the box on that batch's tracking sheet.</p>`,
       ["METRC tag", "Short", "Write on the tag", "Units", "Jars", "Sheet"],
-      bs.map((b, i) => `<tr class="tall"><td class="mono">${esc(P.tags[b.key] || "not set")}</td><td><b>${batchLabel(b)}</b></td><td><b>${esc(skuTitle(b))}</b> · ${esc(b.short)} · ${mk}<br>PB ${esc(P.pbs[b.key])} · ${fmt(b.units)} units · ${BI[b.key].jars.length} jar${BI[b.key].jars.length > 1 ? "s" : ""}</td><td class="n">${fmt(b.units)}</td><td class="n">${BI[b.key].jars.length}</td><td>${i + 1} of ${bs.length}</td></tr>`),
+      bs.flatMap((b, i) => [`<tr class="tall"><td class="mono">${esc(P.tags[b.key] || "not set")}</td><td><b>${batchLabel(b)}</b></td><td><b>${esc(skuTitle(b))}</b> · ${esc(b.short)} · ${mk}<br>PB ${esc(P.pbs[b.key])} · ${fmt(b.units)} units · ${BI[b.key].jars.length} jar${BI[b.key].jars.length > 1 ? "s" : ""}</td><td class="n">${fmt(b.units)}</td><td class="n">${BI[b.key].jars.length}</td><td>${i + 1} of ${bs.length}</td></tr>`,
+        `<tr class="tall"><td class="mono">${esc(P.tags["s:" + b.key] || "not set")}</td><td><b>${sampleLabel(b)}</b></td><td><b>${esc(skuTitle(b))} sample</b> · ${esc(b.short)} · ${mk}<br>Sample of ${batchLabel(b)} · ${P.samples[b.key] ?? "?"} units · tests ${esc(ST[b.key].labels.join(", "))}</td><td class="n">${P.samples[b.key] ?? ""}</td><td></td><td>with sheet ${i + 1}</td></tr>`]),
       { right: [3, 4] }),
     B(H2("2 · Your steps") + `<ol>
       <li>Print this creator PDF (summary + ${bs.length} batch tracking sheets) and the mixer PDF.</li>
@@ -776,9 +857,9 @@ function buildSheet(final) {
       Object.entries(pullTot).map(([l, g]) => { const r = c.rows[l]; return `<tr><td><b>${shortTag(l, P.mkt)}</b><br><span class="mono">${esc(l)}</span></td><td>${esc(r.item)}${r.note ? `<br><span class="sm">METRC note: ${esc(r.note)}</span>` : ""}${P.oilCap[l] ? `<br><span class="sm">Capped at ${g0(P.oilCap[l])}</span>` : ""}</td><td>${srcTxt(l)}</td><td class="n">${r.potency?.thc ?? "–"}</td><td>${esc(r.hold ? "On hold" : (r.lab || "").replace(/([a-z])([A-Z])/g, "$1 $2"))}${P.oilAck[l] ? " · used anyway" : ""}</td><td class="n">${g0(g)}</td><td class="n">${g0(r.g - g)}</td></tr>`; })
         .concat(Object.entries(terpRows).map(([n, g]) => `<tr><td>Terps</td><td>${esc(n)}</td><td>N1 app input</td><td></td><td></td><td class="n">${g0(g)}</td><td></td></tr>`))
         .concat([`<tr class="tot"><td colspan="5">Total finished oil</td><td class="n">${g0(c.total)}</td><td></td></tr>`]), { right: [3, 5, 6] }),
-    T(H2("4 · Batches, PB numbers and samples"), ["Batch", "SKU", "PB", "Expires", "Units", "Sample units", "Oil"],
-      bs.map(b => `<tr><td>${esc(skuTitle(b))}</td><td>${esc(b.short)}</td><td>${esc(P.pbs[b.key])}</td><td>${expDate(P.date, L.expYears)}</td><td class="n">${fmt(b.units)}</td><td class="n">${P.samples[b.key] ?? "?"}</td><td class="n">${g0(b.g)}</td></tr>`),
-      { right: [4, 5, 6], post: `<p class="sm" style="margin-top:6px">Terps ${P.terp}% of finished oil · overfill ${P.over}% · bucket max 7,500g incl. terps · jar max 1,650g · THC from METRC package tests${L.hte ? ` · Juice Box target ${P.jbt}% Total THC, base ${(c.h * 100).toFixed(1)}% HTE` : ""}.</p>` })
+    T(H2("4 · Batches, PB numbers and samples"), ["Batch", "SKU", "PB", "Expires", "Units", "Sample", "Tests", "Oil"],
+      bs.map(b => `<tr><td>${esc(skuTitle(b))}</td><td>${esc(b.short)}</td><td>${esc(P.pbs[b.key])}</td><td>${expDate(P.date, L.expYears)}</td><td class="n">${fmt(b.units)}</td><td>${sampleLabel(b)} · ${P.samples[b.key] ?? "?"}u</td><td>${esc(ST[b.key].labels.join(", "))}</td><td class="n">${g0(b.g)}</td></tr>`),
+      { right: [4, 7], post: `<p class="sm" style="margin-top:6px">Terps ${P.terp}% of finished oil · overfill ${P.over}% · bucket max 7,500g incl. terps · jar max 1,650g · THC from METRC package tests${L.hte ? ` · Juice Box target ${P.jbt}% Total THC, base ${(c.h * 100).toFixed(1)}% HTE` : ""}.</p>` })
   ] };
 
   /* ---------- CREATOR: one tracking sheet per batch ---------- */
@@ -805,7 +886,7 @@ function buildSheet(final) {
         ${x.jars.map(j => `<tr class="tall"><td>${j.i} of ${j.n}</td><td>${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)} · ${j.i} of ${j.n} · ${g0(j.g)}</td><td>B${j.bucket}</td><td class="n">${g0(j.g)}</td><td class="w"></td><td>${BX}</td></tr>`).join("")}
         <tr class="tot tall"><td colspan="3">Total</td><td class="n">${g0(b.g)}</td><td class="w"></td><td></td></tr></tbody></table>
       ${H2("Sample and entry")}<table>${thead(["Step", "Detail", "Initials / date"], [])}<tbody>
-        <tr class="tall"><td>Test sample</td><td>${P.samples[b.key] ?? "__"} units · sample tag ______________________</td><td class="w"></td></tr>
+        <tr class="tall"><td>Test sample</td><td><b>${sampleLabel(b)}</b> <span class="mono">${esc(P.tags["s:" + b.key] || "")}</span> · ${P.samples[b.key] ?? "__"} units · ${esc(ST[b.key].labels.join(", "))}</td><td class="w"></td></tr>
         <tr class="tall"><td>Entered in N1 app</td><td>${batchLabel(b)} · ${esc(P.pbs[b.key])}</td><td class="w"></td></tr>
         <tr class="tall"><td>Pushed to METRC</td><td>Package ${batchLabel(b)} from the source tags above</td><td class="w"></td></tr></tbody></table>
       <div class="sign" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div>Mixed by</div><div>Verified by</div><div>Date</div></div></div>`,
@@ -903,7 +984,7 @@ async function drawLog() {
       <div class="grid" style="margin-top:8px">
         <div class="w2"><label>METRC item</label><select data-f="item" style="${e.item ? "" : "border-color:#E0457B"}"><option value="" ${e.item ? "" : "selected"}>— pick the METRC item —</option>${(opts.includes(e.item) || !e.item ? opts : [e.item, ...opts]).map(o => `<option ${o === e.item ? "selected" : ""}>${esc(o)}</option>`).join("")}<option value="__other">Type another item name…</option></select></div>
         <div><label>Units (each)</label><input data-f="units" value="${e.units}"></div>
-        <div><label>Sample units · sample tag</label><div class="row" style="flex-wrap:nowrap"><input class="xs" value="${P.samples[b.key] ?? ""}" disabled><input data-f="sampleTag" value="${esc(e.sampleTag)}" placeholder="last 5 / full"></div></div>
+        <div><label>Sample</label><div style="padding-top:6px">${sampleLabel(b)} · ${P.samples[b.key] ?? "?"} units · ${esc(sampleTests()[b.key].labels.join(", "))}</div></div>
         <div><label>Actual (mix) date</label><input type="date" data-f="actualDate" value="${e.actualDate}"></div>
         <div><label>Expiration date</label><input type="date" data-f="exp" value="${e.exp}"></div>
         <div><label>Location</label><input data-f="location" value="${esc(e.location)}"></div>
@@ -918,6 +999,9 @@ async function drawLog() {
         <button class="mini" data-act="n1" ${e.verified && !(e.n1 && !e.n1.rolledBack) ? "" : "disabled"}>Publish to N1 app</button>
         ${e.n1 && !e.n1.rolledBack ? `<button class="sec mini" data-act="undo">Roll back N1 app</button>` : ""}
         <button class="mini" data-act="metrc" ${!P.log.test && e.verified && e.preview?.ok && !e.metrc ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : ""}">Push to METRC</button>
+        <span style="border-left:1px solid #CFCFDA;height:22px"></span>
+        <button class="sec mini" data-act="spreview">Check sample with METRC</button>
+        <button class="mini" data-act="smetrc" ${!P.log.test && e.metrc && e.spreview?.ok && !e.smetrc ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : "After the batch is in METRC"}">Push sample to METRC</button>
       </div>
       <div data-out style="margin-top:6px">${logOut(e)}</div></div>`;
   }).join("");
@@ -938,6 +1022,10 @@ function logOut(e) {
     : `<div class="flags">${e.preview.ok ? `<div class="g">METRC preview passed every check the app can run (${esc(e.preview.environment || "")}, ${esc(e.preview.license_number || "")}). Nothing was sent.</div>` : (e.preview.problems || []).map(p => `<div class="b">${esc(p.field)}: ${esc(p.message)}</div>`).join("")}</div>
        <details><summary class="muted">Payload METRC would receive</summary><pre style="font-size:11px;white-space:pre-wrap">${esc(JSON.stringify(e.preview.payload, null, 1))}</pre></details>`);
   if (e.n1) parts.push(`<details ${e.n1.rolledBack ? "" : "open"}><summary class="muted">N1 app changes (${e.n1.ops.length})${e.n1.rolledBack ? " — rolled back " + new Date(e.n1.rolledBack).toLocaleString() : ""}</summary><ul style="margin:4px 0;font-size:12px">${e.n1.ops.map(o => `<li>${esc(o.desc)}</li>`).join("")}</ul></details>`);
+  if (e.spreview) parts.push(e.spreview.error ? `<div class="flags"><div class="b">Sample: ${esc(e.spreview.error)}</div></div>`
+    : `<div class="flags">${e.spreview.ok ? `<div class="g">Sample preview passed. Nothing was sent.</div>` : (e.spreview.problems || []).map(p => `<div class="${/source|package/i.test(p.field + p.message) && !e.metrc ? "w" : "b"}">Sample ${esc(p.field)}: ${esc(p.message)}${/source|package/i.test(p.field + p.message) && !e.metrc ? " (expected until the batch package exists in METRC)" : ""}</div>`).join("")}</div>
+       <details><summary class="muted">Sample payload</summary><pre style="font-size:11px;white-space:pre-wrap">${esc(JSON.stringify(e.spreview.payload, null, 1))}</pre></details>`);
+  if (e.smetrc) parts.push(`<div class="flags"><div class="g">Sample in METRC: ${esc(JSON.stringify(e.smetrc).slice(0, 200))}</div></div>`);
   if (e.metrc) parts.push(`<div class="flags"><div class="g">METRC: ${esc(JSON.stringify(e.metrc).slice(0, 300))}</div></div>`);
   return parts.join("");
 }
@@ -948,6 +1036,12 @@ function metrcOutput(b, e) {
     actual_date: e.actualDate, expiration_date: e.exp, note: e.note || null, is_production_batch: true, production_batch_number: P.pbs[b.key],
     ingredients: Object.entries(e.oil).filter(([, g]) => g > 0).map(([l, g]) => ({ package_label: l, quantity: g, unit_of_measure: "Grams" })) };
 }
+function sampleOutput(b, e) {
+  return { tag: P.tags["s:" + b.key], item: "", use_same_item: true, quantity: +P.samples[b.key] || 0, unit_of_measure: "Each", location: e.location,
+    actual_date: e.actualDate, note: `Test sample of ${P.tags[b.key]} · Mixing plan #${P.id}`, is_production_batch: false, production_batch_number: null,
+    required_lab_test_batches: sampleTests()[b.key].metrc,
+    ingredients: [{ package_label: P.tags[b.key], quantity: +P.samples[b.key] || 0, unit_of_measure: "Each" }] };
+}
 async function logAction(k, act, btn) {
   const b = batches().find(x => x.key === k), e = P.log.batches[k], market = P.mkt === "R" ? "rec" : "med";
   btn.disabled = true;
@@ -956,6 +1050,14 @@ async function logAction(k, act, btn) {
       if (!P.tags[k] || P.tags[k].length !== 24) throw new Error("Set and check the full METRC tag in step 4 first.");
       if (!e.item) throw new Error("Pick the METRC item first.");
       e.preview = await metrcFn({ action: "preview", market, kind: "package", outputs: [metrcOutput(b, e)] });
+    } else if (act === "spreview") {
+      if (!P.tags["s:" + k] || P.tags["s:" + k].length !== 24) throw new Error("Set and check the sample tag in step 4 first.");
+      e.spreview = await metrcFn({ action: "preview", market, kind: "testing", outputs: [sampleOutput(b, e)] });
+    } else if (act === "smetrc") {
+      if (P.log.test) throw new Error("Test mode is on.");
+      if (!confirm(`Create test sample ${P.tags["s:" + k]} (${P.samples[k]} each from ${P.tags[k]}) for ${sampleTests()[k].labels.join(", ")}?\n\nThis is real and goes out under your METRC login.`)) return;
+      const r = await metrcFn({ action: "create", market, kind: "testing", outputs: [sampleOutput(b, e)], client_request_id: crypto.randomUUID() });
+      if (r.error || r.ok === false) e.spreview = { ok: false, problems: r.problems || [{ field: "METRC", message: r.message || r.error }] }; else e.smetrc = r;
     } else if (act === "n1") {
       if (!confirm(`Write ${b.name} ${b.short} to the N1 app now?${P.log.test ? "\n\nTest mode: every change is recorded so you can roll it back." : ""}`)) return;
       e.n1 = await n1Publish(b, e); e.n1.test = P.log.test;
@@ -1039,7 +1141,7 @@ async function n1Publish(b, e) {
       name: b.name, form: b.form, metrc_number: batchLabel(b), run_batch_number: P.pbs[b.key], med_rec: mk === "R" ? "Rec" : "Med",
       client: t.client || "Next1", market: t.market || "Wholesale", status: "Batched", unit_size: String(b.fill),
       initial_amount: e.units, amount_in_jars_still: e.units - sample, amount_grammed_not_rts: 0, amount_rts_in_inventory: 0,
-      prod_date: mdy(e.actualDate), expiration_date: mdy(e.exp), waiting_for_test_results: true, metrc_test_sample: e.sampleTag ? shortTag(e.sampleTag, mk) : "",
+      prod_date: mdy(e.actualDate), expiration_date: mdy(e.exp), waiting_for_test_results: true, metrc_test_sample: P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], mk) : "",
       distillate_used: Math.round(oilG), terp_used: Math.round(e.terp), terp_material_id: terpId || null,
       oil_material_id: srcRows[0]?.oil_material_id || null, oil_purchaser: vireo ? "Vireo" : (t.oil_purchaser || ""),
       oil_producer: vireo ? [...new Set(srcRows.map(s => s.oil_producer))].join(", ") : "",
@@ -1048,6 +1150,11 @@ async function n1Publish(b, e) {
       batch_notes: `Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}`
     }, `Added batch ${batchLabel(b)} ${b.name} (${b.form}), ${fmt(e.units)} units incl. ${sample} sample, PB ${P.pbs[b.key]}`, "production_output");
     for (const [i, s] of srcRows.entries()) await ins("vape_oil_sources", { vape_id: vapeId, ...s, sort_order: i }, `Linked ${fmt(s.amount)} g of ${s.oil_producer} oil to ${batchLabel(b)}`, "production_consumption");
+    // full-panel tests on this sample go on the Process Validation page so the RTA clock restarts
+    const pv = rtaProduct(b.form), stt = sampleTests()[b.key];
+    if (pv) for (const x of TESTS) if (x.rta && !x.follows && stt.sel[x.k] && D.pts.some(s => s.product_id === pv.id && s.test_type === x.rta && s.applicable))
+      await ins("test_results", { product_id: pv.id, test_type: x.rta, sample_date: e.actualDate, batch_ref: P.pbs[b.key], lab: "Kaycha", notes: `Monthly · sample ${shortTag(P.tags["s:" + b.key] || "", mk)} · Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}` },
+        `Process Validation: ${pv.name} ${x.label} sample logged ${e.actualDate} (${P.pbs[b.key]})`, "adjustment");
   } catch (err) {
     try { await n1Rollback({ ops }); } catch (x) {}
     throw new Error(`N1 app write stopped and everything it had written was undone: ${err.message}`);
