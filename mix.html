@@ -291,6 +291,8 @@ function draw(rem, order, need) {
 }
 
 /* Blend: take from every package in proportion to what's available (capped), so all of them are in the master vessel. */
+const BLEND_MAX = 20000;   // one 5-gallon bucket holds about 20 kg of blend (Alex, Dec 2026)
+const blendVessels = g => Math.max(1, Math.ceil(g / BLEND_MAX - 1e-9));
 function drawShare(rem, order, need) {
   const tot = order.reduce((s, l) => s + (rem[l] || 0), 0), f = tot > 0 ? Math.min(1, need / tot) : 0;
   const take = order.filter(l => rem[l] > 0).map(l => ({ label: l, g: rem[l] * f }));
@@ -676,7 +678,8 @@ function oilFlags(c, flags, vireo, rows) {
     flags.unshift([c.why && !c.why.startsWith("distillate alone") ? "w" : "g", `Base split: ${fmt(c.needD)} g distillate + ${fmt(c.needH)} g HTE (${(c.h * 100).toFixed(1)}% HTE). Est. ${c.estThc != null ? c.estThc.toFixed(1) : "?"}% Total THC after terps (target ${P.jbt}%).` + (c.why ? " " + c.why : "")]);
   } else if (c.estThc != null) flags.push(["g", `Est. ${c.estThc.toFixed(1)}% Total THC after ${P.terp}% terps (from package tests).`]);
   if (c.blend) flags.unshift(["g", `Master blend: ${fmt(c.blendG)} g from ${c.dist.length} packages (${c.dist.filter(l => c.used[l]).map(l => `${shortTag(l, P.mkt)} ${(c.used[l] / c.blendG * 100).toFixed(0)}%`).join(" · ")})` +
-    (c.blendThc != null ? ` · ${c.blendThc.toFixed(1)}% THC before terps, the same in every SKU.` : ".") + (c.blendG > 18000 ? " Needs a vessel over 5 gallons." : "")]);
+    (c.blendThc != null ? ` · ${c.blendThc.toFixed(1)}% THC before terps, the same in every SKU.` : ".") +
+    (blendVessels(c.blendG) > 1 ? ` Over 20 kg, so it's split into ${blendVessels(c.blendG)} identical 5-gallon buckets of ${fmt(c.blendG / blendVessels(c.blendG))} g, each with the same share of every package.` : " Fits one 5-gallon bucket.")]);
   else if (P.blend && c.dist.length < 2) flags.push(["w", "Blend is on, but only one distillate package is selected — nothing to blend."]);
   if (vireo && prepayDrawn() != null) flags.push(["g", `Vireo 300kg prepay so far: ${fmt(prepayDrawn())} g drawn of 300,000 g (${fmt(300000 - prepayDrawn())} g left), from the N1 app's prepay input.`]);
   if (vireo) { const pre = Object.entries(c.used).filter(([l]) => (P.oilSrc[l]?.kind || "prepay") === "prepay"); const g = pre.reduce((s, [, v]) => s + v, 0);
@@ -1070,10 +1073,12 @@ function buildSheet(final) {
   const oilLines = b => (c.blend ? [`<tr class="tall"><td>Oil · <b>Master blend</b> (from step 4)</td><td class="n">${g0(b.blendG)}</td><td class="w"></td><td class="w"></td></tr>`] : [])
       .concat(b.pull.filter(p => !p.blend).map(p => `<tr class="tall"><td>Oil ${shortTag(p.label, P.mkt)} · ${esc(c.rows[p.label].item)}</td><td class="n">${g0(p.g)}</td><td class="w"></td><td class="w"></td></tr>`)).join("");
   const SN = c.blend ? 1 : 0;
-  const blendBlock = () => T(H2("4 · Make the master blend"), ["Package into the master vessel", "Target", "Actual", "Done"],
-      c.dist.filter(l => c.used[l]).map(l => `<tr class="tall"><td><b>${shortTag(l, P.mkt)}</b> · ${esc(c.rows[l].item)}${c.rows[l].potency?.thc != null ? ` · ${c.rows[l].potency.thc}% THC` : ""}</td><td class="n">${g0(c.used[l])}</td><td class="w"></td><td>${BX}</td></tr>`)
-        .concat([`<tr class="tot tall"><td>Master blend total${c.blendThc != null ? ` · ${c.blendThc.toFixed(1)}% THC` : ""}</td><td class="n">${g0(c.blendG)}</td><td class="w"></td><td></td></tr>`]),
-      { right: [1], post: `<ul class="ck" style="margin-top:6px"><li>${BX}Vessel is clean, dry and holds ${g0(c.blendG)} (the bucket and jar limits don't apply to it)</li><li>${BX}Warm and stir until fully uniform before pouring anything out</li><li>${BX}Pour each bucket or jar's blend from this vessel. The last one may come up a little short from residue — set its terps from the blend actually added</li></ul>` });
+  const NV = c.blend ? blendVessels(c.blendG) : 1;
+  const blendBlock = () => [...Array(NV)].map((_, v) => T(v === 0 ? H2("4 · Make the master blend") + (NV > 1 ? `<p class="sm">The blend is over 20 kg, so it's made in <b>${NV} identical 5-gallon buckets</b> (M1${NV > 1 ? "–M" + NV : ""}). Each gets the same grams from every package, so they all come out the same potency. Once each is stirred, you can swap about a third between them for extra evenness.</p>` : "") : "",
+      [`${NV > 1 ? `Bucket M${v + 1} of ${NV}` : "Master vessel"} · package`, "Target", "Actual", "Done"],
+      c.dist.filter(l => c.used[l]).map(l => `<tr class="tall"><td><b>${shortTag(l, P.mkt)}</b> · ${esc(c.rows[l].item)}${c.rows[l].potency?.thc != null ? ` · ${c.rows[l].potency.thc}% THC` : ""}</td><td class="n">${g0(c.used[l] / NV)}</td><td class="w"></td><td>${BX}</td></tr>`)
+        .concat([`<tr class="tot tall"><td>${NV > 1 ? `M${v + 1} total` : "Master blend total"}${c.blendThc != null ? ` · ${c.blendThc.toFixed(1)}% THC` : ""}</td><td class="n">${g0(c.blendG / NV)}</td><td class="w"></td><td></td></tr>`]),
+      { right: [1], post: v < NV - 1 ? "" : `<ul class="ck" style="margin-top:6px"><li>${BX}${NV > 1 ? `${NV} clean, dry 5-gallon buckets labeled M1–M${NV}` : `Vessel is clean, dry and holds ${g0(c.blendG)}`} (the 2.5-gallon bucket and jar limits don't apply here)</li><li>${BX}Warm and stir ${NV > 1 ? "each bucket" : ""} until fully uniform before pouring anything out</li><li>${BX}Pour each mixing bucket or jar's blend from ${NV > 1 ? "any M bucket" : "this vessel"}. The last pour may come up a little short from residue — set its terps from the blend actually added</li></ul>` }));
   const bucketBlock = (b, withHead) => { const t = byId[P.terpPick[b.flavor]];
     return B(`${withHead ? H2((4 + SN) + " · Mix one bucket at a time") : ""}<div class="bucket"><div class="bh">Bucket ${b.tag} · ${vp}${esc(b.flavor)} · ${mk}<span>total ${g0(b.total)}</span></div>
       <table>${thead(["Add", "Target", "Actual", "Initials"], [1])}<tbody>
@@ -1094,11 +1099,11 @@ function buildSheet(final) {
       ${BK.length ? `<li>${BX}${BK.length} × 2.5-gallon bucket (no higher than the 2-gallon line · max 7,500g)</li>` : ""}
       <li>${BX}${jars.length} × large ball jar (max 1,650g each)</li>
       ${Object.entries(terpRows).map(([n, g]) => `<li>${BX}Terp bottle <b>${esc(n)}</b> · need ${g0(g)}</li>`).join("")}
-      ${c.blend ? `<li>${BX}Master vessel for the blend (holds ${g0(c.blendG)})</li>` : ""}
+      ${c.blend ? `<li>${BX}${NV > 1 ? `${NV} × 5-gallon buckets for the master blend (${g0(c.blendG / NV)} each)` : `Master vessel for the blend (holds ${g0(c.blendG)})`}</li>` : ""}
       <li>${BX}PPE on, scale checked and tared, heat source ready</li></ul>`),
     T(H2("3 · Oil to pull"), ["Tag", "Item", "On hand", "Use", "Left after", "Weighed", "Done"],
       Object.entries(pullTot).map(([l, g]) => { const r = c.rows[l]; return `<tr class="tall"><td><b>${shortTag(l, P.mkt)}</b></td><td>${esc(r.item)}</td><td class="n">${g0(r.g)}</td><td class="n">${g0(g)}</td><td class="n">${g0(r.g - g)}</td><td class="w"></td><td>${BX}</td></tr>`; }), { right: [2, 3, 4] }),
-    ...(c.blend ? [blendBlock()] : []),
+    ...(c.blend ? blendBlock() : []),
     ...BK.map((b, i) => bucketBlock(b, i === 0)),
     ...DJ.map((b, i) => jarBlock(b, i === 0)),
     T(H2(((BK.length && DJ.length ? 6 : 5) + SN) + " · Close out"), ["Leftover package", "Expected left", "Weighed", "Returned"],
