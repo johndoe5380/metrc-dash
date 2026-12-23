@@ -1218,10 +1218,17 @@ async function drawLog() {
       if (f === "jarTotal") { const v = +String(inp.value).replace(/[,g\s]/g, ""); if (v > 0) scaleToJars(b, e, v); else { delete e.jarTotal; const pl = plannedInputs(b); e.oil = Object.fromEntries(Object.entries(pl.oil).map(([l, g]) => [l, Math.round(g)])); e.terp = Math.round(pl.terp); } e.preview = null; saveSoon(); drawLog(); return; }
       if (f === "filled" || f === "leftover") { e[f] = inp.value.trim() === "" ? "" : +String(inp.value).replace(/,/g, ""); e.form = b.form; e.fill = b.fill; e.buf = b.buf; saveSoon(); drawLog(); return; }
       if (f !== "verified" && !/^adj/.test(f)) e.preview = null; saveSoon(); drawLog(); });
+    card.querySelectorAll("[data-jar]").forEach(inp => inp.onchange = () => {
+      const pl = plannedInputs(b), i = +inp.dataset.jar, v = +String(inp.value).replace(/[,g\s]/g, "");
+      e.jars = e.jars || []; e.jars[i] = v > 0 ? v : null;
+      const all = pl.jars.every((_, n) => e.jars[n] > 0);
+      if (all) scaleToJars(b, e, e.jars.slice(0, pl.jars.length).reduce((s, g) => s + g, 0));
+      else { delete e.jarTotal; e.oil = Object.fromEntries(Object.entries(pl.oil).map(([l, g]) => [l, Math.round(g)])); e.terp = Math.round(pl.terp); }
+      e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-oil]").forEach(inp => inp.onchange = () => { e.oil[inp.dataset.oil] = +String(inp.value).replace(/,/g, "") || 0; e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-act]").forEach(btn => btn.onclick = () => logAction(k, btn.dataset.act, btn));
     if (realWrites(e).length) {
-      card.querySelectorAll("[data-f],[data-oil]").forEach(x => { if (/^(filled|leftover|adj)/.test(x.dataset.f || "")) return; x.disabled = true; x.title = "Locked: sent to METRC / N1 app. Use Corrections below."; });
+      card.querySelectorAll("[data-f],[data-oil],[data-jar]").forEach(x => { if (/^(filled|leftover|adj)/.test(x.dataset.f || "")) return; x.disabled = true; x.title = "Locked: sent to METRC / N1 app. Use Corrections below."; });
     }
   });
   applyLock();
@@ -1229,7 +1236,7 @@ async function drawLog() {
 /* after filling: what was really lost (oil mixed − oil in filled units − leftover) vs the buffer */
 /* Inputs in the batch log. With a master blend nobody can weigh each package into a jar, so the mixer's
    jar totals (batch sheet "Jars" total) set the batch: every input is the plan scaled to that total. */
-function plannedInputs(b) { const p = plan4(), x = batchInputs(p.bs, p.buckets)[b.key]; return { oil: x.oil, terp: x.terp, total: Object.values(x.oil).reduce((s, g) => s + g, 0) + x.terp, blend: p.c.blend }; }
+function plannedInputs(b) { const p = plan4(), x = batchInputs(p.bs, p.buckets)[b.key]; return { oil: x.oil, terp: x.terp, total: Object.values(x.oil).reduce((s, g) => s + g, 0) + x.terp, blend: p.c.blend, jars: x.jars }; }
 function scaleToJars(b, e, T) {
   const pl = plannedInputs(b), f = pl.total ? T / pl.total : 0, keys = Object.keys(pl.oil);
   const oil = Object.fromEntries(keys.map(l => [l, Math.round(pl.oil[l] * f)])); let terp = Math.round(pl.terp * f);
@@ -1241,13 +1248,14 @@ function inputsTable(b, e) {
   const pl = plannedInputs(b), tname = esc(D.terps.find(t => t.id === P.terpPick[b.flavor])?.name || "?");
   if (pl.blend) {
     const tot = Object.values(e.oil).reduce((s, g) => s + (+g || 0), 0) + (+e.terp || 0);
-    return `<div class="row" style="margin-top:8px"><label style="margin:0;color:#1B1A2E"><b>Actual total in jars</b> (batch sheet → Jars → Total, actual)</label>
-        <input class="xs" style="width:110px" data-f="jarTotal" value="${e.jarTotal ?? ""}" placeholder="${fmt(Math.round(pl.total))}"> g
-        <span class="muted">Pre-blended distillate can't be weighed by package, so the inputs below are the plan scaled to this total (shares and the ${P.terp}% terps stay the same).</span></div>
+    const J = e.jars || [], got = pl.jars.filter((_, i) => J[i] > 0).length;
+    return `<div style="margin-top:8px"><b style="color:#1B1A2E">Jar actuals</b> <span class="muted">from the batch sheet's Jars table. Pre-blended distillate can't be weighed by package, so the inputs below are the plan scaled to the jar total (shares and the ${P.terp}% terps stay the same).</span>
+      <div class="row" style="margin-top:4px">${pl.jars.map((j, i) => `<label class="row" style="margin:0;color:#1B1A2E">Jar ${j.i} <span class="muted">(${j.bucket} · ${fmt(Math.round(j.g))})</span><input class="xs" style="width:80px" data-jar="${i}" value="${J[i] ?? ""}" placeholder="${fmt(Math.round(j.g))}"></label>`).join("")}
+        <span><b>Total ${e.jarTotal != null ? fmt(e.jarTotal) : "–"} g</b> ${got < pl.jars.length ? `<span class="muted">(${got} of ${pl.jars.length} jars entered)</span>` : ""}</span></div></div>
       <table style="margin-top:6px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from jar total)</th></tr>
         ${Object.keys(pl.oil).map(l => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}${plan4().c.dist.includes(l) ? ` <span class="tag info">blend</span>` : ""}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(pl.oil[l])}</td><td class="n">${fmt(e.oil[l] ?? 0)}</td></tr>`).join("")}
         <tr><td>Terpenes</td><td>${tname}</td><td class="n">${fmt(pl.terp)}</td><td class="n">${fmt(e.terp)}</td></tr>
-        <tr class="tot"><td colspan="2">Total</td><td class="n">${fmt(pl.total)}</td><td class="n">${fmt(tot)}${e.jarTotal == null ? ` <span class="muted">(planned — enter the jar total)</span>` : ""}</td></tr></table>`;
+        <tr class="tot"><td colspan="2">Total</td><td class="n">${fmt(pl.total)}</td><td class="n">${fmt(tot)}${e.jarTotal == null ? ` <span class="muted">(planned — enter the jars)</span>` : ""}</td></tr></table>`;
   }
   return `<table style="margin-top:8px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from batch sheet)</th></tr>
         ${Object.entries(e.oil).map(([l, g]) => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(pl.oil[l] ?? g)}</td><td class="n"><input class="xs" style="width:90px" data-oil="${l}" value="${g}"></td></tr>`).join("")}
