@@ -1350,7 +1350,8 @@ function metrcOutput(b, e) {
 }
 function sampleOutput(b, e) {
   return { tag: P.tags["s:" + b.key], item: "", use_same_item: true, quantity: +P.samples[b.key] || 0, unit_of_measure: "Each", location: e.location,
-    actual_date: e.actualDate, note: `Test sample of ${P.tags[b.key]} · Mixing plan #${P.id}`, is_production_batch: false, production_batch_number: null,
+    actual_date: e.actualDate, expiration_date: e.exp || null,   // the sample shares the batch's item, so it carries the batch's expiration
+    note: `Test sample of ${P.tags[b.key]} · Mixing plan #${P.id}`, is_production_batch: false, production_batch_number: null,
     required_lab_test_batches: sampleTests()[b.key].metrc,
     ...(pvSample(b) && !e.noPv ? { is_process_validation_testing_sample: true } : {}),
     ingredients: [{ package_label: P.tags[b.key], quantity: +P.samples[b.key] || 0, unit_of_measure: "Each" }] };
