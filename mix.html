@@ -1135,10 +1135,22 @@ async function metrcFn(body) {
   if (!r.ok && !j.error) j.error = `HTTP ${r.status}`;
   return j;
 }
+/* Vireo SKUs moved to brand-named METRC items in Dec 2026: EDW for 1G/2G AIO, Purplebees for 510 and 4G AIO.
+   The catalog (mix_metrc_items) comes first, so a brand item wins over the old "Flavor Vireo …" item. */
+const BRANDED = /^(EDW|Purplebees) /;
+function itemFits(items, b) {
+  const p = plainName(b.flavor).replace(/[^a-z0-9 ]/g, ""), size = b.short === "510" ? "510" : b.short.split(" ")[0].toLowerCase();
+  return items.filter(i => { const n = i.item.toLowerCase().replace(/[^a-z0-9 ]/g, ""); return n.includes(p) && (size === "510" ? /510/.test(n) : n.includes(size + " aio") || n.includes(size)); });
+}
 function guessItem(items, b) {
-  const p = plainName(b.flavor).replace(/[^a-z0-9 ]/g, ""), size = b.short === "510" ? "510" : b.short.split(" ")[0];
-  const fits = items.filter(i => { const n = i.item.toLowerCase().replace(/[^a-z0-9 ]/g, ""); return n.includes(p) && (size === "510" ? n.includes("510") : n.includes(size.toLowerCase())); });
+  const fits = itemFits(items, b);
+  if (LINES[P.line].owner === "vireo") { const br = fits.find(i => BRANDED.test(i.item)); if (br) return br.item; }
   return (fits[0] || {}).item || "";
+}
+/* old item name on a Vireo batch that hasn't gone to METRC → the brand item that replaced it */
+function brandSwap(items, b, e) {
+  if (LINES[P.line].owner !== "vireo" || !e.item || BRANDED.test(e.item) || e.metrc) return null;
+  const br = itemFits(items, b).find(i => BRANDED.test(i.item)); return br ? br.item : null;
 }
 /* default log entries from the plan (planned numbers; you overwrite with the mixer's actuals) */
 function logInit() {
@@ -1165,12 +1177,13 @@ async function drawLog() {
   $("testmode").onchange = () => { if (!$("testmode").checked && !confirm("Turn test mode off? Push to METRC will then create real METRC packages under your login.")) { $("testmode").checked = true; return; } P.log.test = $("testmode").checked; drawLog(); };
   $("logs").innerHTML = bs.map(b => {
     const e = P.log.batches[b.key]; if (!e.item) e.item = guessItem(items, b);
+    const sw = brandSwap(items, b, e); if (sw) { e.itemWas = e.item; e.item = sw; e.preview = null; saveSoon(); }
     const n1s = e.n1 ? (e.n1.rolledBack ? `<span class="tag info">N1 app: rolled back</span>` : `<span class="tag ok">N1 app: written${e.n1.test ? " (test)" : ""}</span>`) : `<span class="tag warn">N1 app: not written</span>`;
     const ms = e.metrc ? `<span class="tag ok">METRC: created</span>` : e.preview ? (e.preview.ok ? `<span class="tag ok">METRC preview: OK</span>` : `<span class="tag bad">METRC preview: ${e.preview.problems?.length || 0} problem(s)</span>`) : `<span class="tag warn">METRC: not checked</span>`;
     return `<div class="card" style="border-left:4px solid #0B8EC0" data-log="${esc(b.key)}">
       <div class="row"><b>${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)}</b><span class="muted">PB ${esc(P.pbs[b.key])} · ${esc(P.tags[b.key] || "no tag")}</span><span style="margin-left:auto">${n1s} ${ms}</span></div>
       <div class="grid" style="margin-top:8px">
-        <div class="w2"><label>METRC item</label><select data-f="item" style="${e.item ? "" : "border-color:#E0457B"}"><option value="" ${e.item ? "" : "selected"}>— pick the METRC item —</option>${(opts.includes(e.item) || !e.item ? opts : [e.item, ...opts]).map(o => `<option ${o === e.item ? "selected" : ""}>${esc(o)}</option>`).join("")}<option value="__other">Type another item name…</option></select></div>
+        <div class="w2"><label>METRC item${e.itemWas ? ` <span class="tag info" title="Was ${esc(e.itemWas)}">switched to the brand item</span>` : vireo && e.item && !BRANDED.test(e.item) && !e.metrc ? ` <span class="tag bad">old item name — pick the EDW / Purplebees item</span>` : ""}</label><select data-f="item" style="${e.item ? "" : "border-color:#E0457B"}"><option value="" ${e.item ? "" : "selected"}>— pick the METRC item —</option>${(opts.includes(e.item) || !e.item ? opts : [e.item, ...opts]).map(o => `<option ${o === e.item ? "selected" : ""}>${esc(o)}</option>`).join("")}<option value="__other">Type another item name…</option></select></div>
         <div><label>Units (each)</label><input data-f="units" value="${e.units}"></div>
         <div><label>Sample</label><div style="padding-top:6px">${sampleLabel(b)} · ${P.samples[b.key] ?? "?"} units · ${esc(sampleTests()[b.key].labels.join(", "))}</div></div>
         <div><label>Actual (mix) date</label><input type="date" data-f="actualDate" value="${e.actualDate}"></div>
@@ -1199,6 +1212,7 @@ async function drawLog() {
     const k = card.dataset.log, e = P.log.batches[k], b = batches().find(x => x.key === k);
     card.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => {
       const f = inp.dataset.f;
+      if (f === "item") delete e.itemWas;
       if (f === "item" && inp.value === "__other") { const v = (prompt("Exact METRC item name") || "").trim(); e.item = v; e.preview = null; saveSoon(); drawLog(); return; }
       e[f] = inp.type === "checkbox" ? inp.checked : (f === "units" || f === "terp") ? +String(inp.value).replace(/,/g, "") || 0 : inp.value.trim();
       if (f === "jarTotal") { const v = +String(inp.value).replace(/[,g\s]/g, ""); if (v > 0) scaleToJars(b, e, v); else { delete e.jarTotal; const pl = plannedInputs(b); e.oil = Object.fromEntries(Object.entries(pl.oil).map(([l, g]) => [l, Math.round(g)])); e.terp = Math.round(pl.terp); } e.preview = null; saveSoon(); drawLog(); return; }
@@ -1335,6 +1349,7 @@ async function logAction(k, act, btn) {
     if (act === "preview") {
       if (!P.tags[k] || P.tags[k].length !== 24) throw new Error("Set and check the full METRC tag in step 4 first.");
       if (!e.item) throw new Error("Pick the METRC item first.");
+      if (LINES[P.line].owner === "vireo" && !BRANDED.test(e.item)) throw new Error(`"${e.item}" is the old Vireo item. Pick the EDW or Purplebees item for this SKU.`);
       e.preview = await metrcFn({ action: "preview", market, kind: "package", outputs: [metrcOutput(b, e)] });
     } else if (act === "spreview") {
       if (!P.tags["s:" + k] || P.tags["s:" + k].length !== 24) throw new Error("Set and check the sample tag in step 4 first.");
@@ -1379,6 +1394,7 @@ async function logAction(k, act, btn) {
       if (!confirm("Undo every N1 app change this batch made?")) return;
       await n1Rollback(e.n1); e.n1.rolledBack = Date.now();
     } else if (act === "metrc") {
+      if (LINES[P.line].owner === "vireo" && !BRANDED.test(e.item)) throw new Error(`"${e.item}" is the old Vireo item. Pick the EDW or Purplebees item for this SKU.`);
       if (P.log.test) throw new Error("Test mode is on.");
       if (!confirm(`Create METRC package ${P.tags[k]} (${e.item}, ${e.units} each) from ${Object.keys(e.oil).length} source package(s)?\n\nThis is real and goes out under your METRC login.`)) return;
       const r = await metrcFn({ action: "create", market, kind: "package", outputs: [metrcOutput(b, e)], client_request_id: crypto.randomUUID() });
