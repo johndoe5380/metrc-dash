@@ -1206,7 +1206,7 @@ async function drawLog() {
         ${e.n1 && !e.n1.rolledBack ? `<button class="sec mini" data-act="undo">Roll back N1 app</button>` : ""}
         <button class="mini" data-act="metrc" ${!P.log.test && e.verified && e.preview?.ok && !e.metrc ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : ""}">Push to METRC</button>
         <span style="border-left:1px solid #CFCFDA;height:22px"></span>
-        <button class="sec mini" data-act="spreview">Check sample with METRC</button>
+        <button class="sec mini" data-act="spreview" ${e.metrc ? "" : `disabled title="The sample is made from the batch package — push the batch to METRC first"`}>Check sample with METRC</button>
         <button class="mini" data-act="smetrc" ${!P.log.test && e.metrc && e.spreview?.ok && !e.smetrc ? "" : "disabled"} title="${P.log.test ? "Off in test mode" : "After the batch is in METRC"}">Push sample to METRC</button>
         ${pvSample(b) ? `<span class="tag ${e.noPv ? "warn" : "info"}" title="Sample carries RTA tests for ${esc(rtaProduct(b.form)?.name || "")}">${e.noPv ? "PV flag off" : "Process validation sample"}</span>` : ""}
         ${e.pvFailed && !e.smetrc ? `<button class="sec mini" data-act="nopv">METRC rejected it — try again without the PV flag</button>` : ""}
@@ -1367,6 +1367,7 @@ async function logAction(k, act, btn) {
       e.preview = await metrcFn({ action: "preview", market, kind: "package", outputs: [metrcOutput(b, e)] });
     } else if (act === "spreview") {
       if (!P.tags["s:" + k] || P.tags["s:" + k].length !== 24) throw new Error("Set and check the sample tag in step 4 first.");
+      if (!e.metrc) throw new Error("Push the batch package to METRC first — the sample is made from it.");
       e.spreview = await metrcFn({ action: "preview", market, kind: "testing", outputs: [sampleOutput(b, e)] });
     } else if (act === "smetrc") {
       if (P.log.test) throw new Error("Test mode is on.");
