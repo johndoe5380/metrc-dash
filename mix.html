@@ -1046,9 +1046,10 @@ function buildSheet(final) {
           <tr><td>Est. Total THC</td><td>${thc != null ? thc.toFixed(1) + "%" : "–"}</td></tr></tbody></table></div>
         <div class="affix">Affix METRC tag here<small>4" × 3" tag · ${batchLabel(b)} · ${esc(skuTitle(b))} · ${esc(b.short)}</small></div></div>
       ${H2("Inputs")}<table>${thead(["Input", "Source tag", "Source", "Planned", "Actual"], [3])}<tbody>
-        ${Object.entries(x.oil).map(([l, g]) => `<tr class="tall"><td>${esc(c.rows[l].item)}</td><td><b>${shortTag(l, P.mkt)}</b> <span class="mono">${esc(l)}</span></td><td>${srcTxt(l)}</td><td class="n">${g0(g)}</td><td class="w"></td></tr>`).join("")}
-        <tr class="tall"><td>Terpenes (${P.terp}%)</td><td>${esc(t ? t.name : "?")}</td><td>N1 app input</td><td class="n">${g0(x.terp)}</td><td class="w"></td></tr>
-        <tr class="tot tall"><td colspan="3">Total oil in this batch</td><td class="n">${g0(oilG + x.terp)}</td><td class="w"></td></tr></tbody></table>
+        ${Object.entries(x.oil).map(([l, g]) => `<tr class="tall"><td>${esc(c.rows[l].item)}${c.blend && c.dist.includes(l) ? " · in master blend" : ""}</td><td><b>${shortTag(l, P.mkt)}</b> <span class="mono">${esc(l)}</span></td><td>${srcTxt(l)}</td><td class="n">${g0(g)}</td><td class="${c.blend ? "" : "w"}">${c.blend ? `<span class="sm">from jar total</span>` : ""}</td></tr>`).join("")}
+        <tr class="tall"><td>Terpenes (${P.terp}%)</td><td>${esc(t ? t.name : "?")}</td><td>N1 app input</td><td class="n">${g0(x.terp)}</td><td class="${c.blend ? "" : "w"}">${c.blend ? `<span class="sm">from jar total</span>` : ""}</td></tr>
+        <tr class="tot tall"><td colspan="3">Total oil in this batch</td><td class="n">${g0(oilG + x.terp)}</td><td class="${c.blend ? "" : "w"}">${c.blend ? `<span class="sm">= Jars total below</span>` : ""}</td></tr></tbody></table>
+      ${c.blend ? `<p class="sm" style="margin:2px 0 0">Pre-blended distillate: only the jar weights are written down. The batch log splits the jar total back to each package in the blend's proportions.</p>` : ""}
       ${H2("Jars")}<table>${thead(["Jar", "Label", "Bucket", "Target", "Actual", "Done"], [3])}<tbody>
         ${x.jars.map(j => `<tr class="tall"><td>${j.i} of ${j.n}</td><td>${esc(skuTitle(b))} · ${esc(b.short)} · ${batchLabel(b)} · ${j.i} of ${j.n} · ${g0(j.g)}</td><td>${j.bucket}</td><td class="n">${g0(j.g)}</td><td class="w"></td><td>${BX}</td></tr>`).join("")}
         <tr class="tot tall"><td colspan="3">Total</td><td class="n">${g0(b.g)}</td><td class="w"></td><td></td></tr></tbody></table>
@@ -1177,9 +1178,7 @@ async function drawLog() {
         <div><label>Location</label><input data-f="location" value="${esc(e.location)}"></div>
         <div><label>Note on METRC package</label><input data-f="note" value="${esc(e.note)}"></div>
       </div>
-      <table style="margin-top:8px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from batch sheet)</th></tr>
-        ${Object.entries(e.oil).map(([l, g]) => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(plan4().c.used[l] != null ? batchInputs(plan4().bs, plan4().buckets)[b.key].oil[l] : g)}</td><td class="n"><input class="xs" style="width:90px" data-oil="${l}" value="${g}"></td></tr>`).join("")}
-        <tr><td>Terpenes</td><td>${esc(D.terps.find(t => t.id === P.terpPick[b.flavor])?.name || "?")}</td><td class="n">${fmt(batchInputs(plan4().bs, plan4().buckets)[b.key].terp)}</td><td class="n"><input class="xs" style="width:90px" data-f="terp" value="${e.terp}"></td></tr></table>
+      ${inputsTable(b, e)}
       ${lossBox(b, e)}
       ${corrBox(b, e)}
       <div class="row" style="margin-top:8px">
@@ -1202,6 +1201,7 @@ async function drawLog() {
       const f = inp.dataset.f;
       if (f === "item" && inp.value === "__other") { const v = (prompt("Exact METRC item name") || "").trim(); e.item = v; e.preview = null; saveSoon(); drawLog(); return; }
       e[f] = inp.type === "checkbox" ? inp.checked : (f === "units" || f === "terp") ? +String(inp.value).replace(/,/g, "") || 0 : inp.value.trim();
+      if (f === "jarTotal") { const v = +String(inp.value).replace(/[,g\s]/g, ""); if (v > 0) scaleToJars(b, e, v); else { delete e.jarTotal; const pl = plannedInputs(b); e.oil = Object.fromEntries(Object.entries(pl.oil).map(([l, g]) => [l, Math.round(g)])); e.terp = Math.round(pl.terp); } e.preview = null; saveSoon(); drawLog(); return; }
       if (f === "filled" || f === "leftover") { e[f] = inp.value.trim() === "" ? "" : +String(inp.value).replace(/,/g, ""); e.form = b.form; e.fill = b.fill; e.buf = b.buf; saveSoon(); drawLog(); return; }
       if (f !== "verified" && !/^adj/.test(f)) e.preview = null; saveSoon(); drawLog(); });
     card.querySelectorAll("[data-oil]").forEach(inp => inp.onchange = () => { e.oil[inp.dataset.oil] = +String(inp.value).replace(/,/g, "") || 0; e.preview = null; saveSoon(); drawLog(); });
@@ -1213,6 +1213,32 @@ async function drawLog() {
   applyLock();
 }
 /* after filling: what was really lost (oil mixed − oil in filled units − leftover) vs the buffer */
+/* Inputs in the batch log. With a master blend nobody can weigh each package into a jar, so the mixer's
+   jar totals (batch sheet "Jars" total) set the batch: every input is the plan scaled to that total. */
+function plannedInputs(b) { const p = plan4(), x = batchInputs(p.bs, p.buckets)[b.key]; return { oil: x.oil, terp: x.terp, total: Object.values(x.oil).reduce((s, g) => s + g, 0) + x.terp, blend: p.c.blend }; }
+function scaleToJars(b, e, T) {
+  const pl = plannedInputs(b), f = pl.total ? T / pl.total : 0, keys = Object.keys(pl.oil);
+  const oil = Object.fromEntries(keys.map(l => [l, Math.round(pl.oil[l] * f)])); let terp = Math.round(pl.terp * f);
+  const diff = Math.round(T) - (Object.values(oil).reduce((s, g) => s + g, 0) + terp);   // rounding: put the odd grams on the biggest input
+  if (diff && keys.length) { const big = keys.reduce((a, l) => oil[l] > oil[a] ? l : a, keys[0]); oil[big] += diff; } else if (diff) terp += diff;
+  e.oil = oil; e.terp = terp; e.jarTotal = Math.round(T);
+}
+function inputsTable(b, e) {
+  const pl = plannedInputs(b), tname = esc(D.terps.find(t => t.id === P.terpPick[b.flavor])?.name || "?");
+  if (pl.blend) {
+    const tot = Object.values(e.oil).reduce((s, g) => s + (+g || 0), 0) + (+e.terp || 0);
+    return `<div class="row" style="margin-top:8px"><label style="margin:0;color:#1B1A2E"><b>Actual total in jars</b> (batch sheet → Jars → Total, actual)</label>
+        <input class="xs" style="width:110px" data-f="jarTotal" value="${e.jarTotal ?? ""}" placeholder="${fmt(Math.round(pl.total))}"> g
+        <span class="muted">Pre-blended distillate can't be weighed by package, so the inputs below are the plan scaled to this total (shares and the ${P.terp}% terps stay the same).</span></div>
+      <table style="margin-top:6px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from jar total)</th></tr>
+        ${Object.keys(pl.oil).map(l => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}${plan4().c.dist.includes(l) ? ` <span class="tag info">blend</span>` : ""}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(pl.oil[l])}</td><td class="n">${fmt(e.oil[l] ?? 0)}</td></tr>`).join("")}
+        <tr><td>Terpenes</td><td>${tname}</td><td class="n">${fmt(pl.terp)}</td><td class="n">${fmt(e.terp)}</td></tr>
+        <tr class="tot"><td colspan="2">Total</td><td class="n">${fmt(pl.total)}</td><td class="n">${fmt(tot)}${e.jarTotal == null ? ` <span class="muted">(planned — enter the jar total)</span>` : ""}</td></tr></table>`;
+  }
+  return `<table style="margin-top:8px"><tr><th>Input</th><th>Source tag</th><th class="n">Planned g</th><th class="n">Actual g (from batch sheet)</th></tr>
+        ${Object.entries(e.oil).map(([l, g]) => `<tr><td>${esc(P.oil.find(o => o.label === l)?.item || "Oil")}</td><td>${shortTag(l, P.mkt)}</td><td class="n">${fmt(pl.oil[l] ?? g)}</td><td class="n"><input class="xs" style="width:90px" data-oil="${l}" value="${g}"></td></tr>`).join("")}
+        <tr><td>Terpenes</td><td>${tname}</td><td class="n">${fmt(pl.terp)}</td><td class="n"><input class="xs" style="width:90px" data-f="terp" value="${e.terp}"></td></tr></table>`;
+}
 function lossCalc(e) {
   const mixed = Object.values(e.oil).reduce((s, g) => s + (+g || 0), 0) + (+e.terp || 0);
   if (e.filled === "" || e.filled == null || !mixed) return null;
