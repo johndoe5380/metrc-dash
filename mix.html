@@ -1433,94 +1433,159 @@ async function withMove(reason, fn) { MOVE = JSON.stringify({ reason, source: "m
 function prepayRow() { return D.vin.find(v => !v.is_archived && /vireo prepaid/i.test(v.vendor || "")); }
 function prepayDrawn() { const r = prepayRow(); return r ? String(r.received_amounts || "").split(",").map(s => parseFloat(s)).filter(v => v > 0).reduce((a, b) => a + b, 0) : null; }
 
+/* N1 app writes go through the app's own functions with the signed-in user's session (Chuck, 12/23/26), so
+   every change lands in Change History and the app does the oil and terp math:
+     add-concentrate-inventory  new N1 bulk distillate rows (with the METRC "add to app" check)
+     update-concentrate-inventory  N1 bulk distillate pulled into the batch (deduct)
+     add-input-material / update-input-material  Vireo third-party oil rows, prepay received amounts + notes, terps (onHand delta, source vape_terp)
+     add-vape-inventory  the batch, with oilSources (the function writes vape_oil_sources — we never do)
+     update-testing-tracker  Process Validation samples
+   No x-movement-ctx header (the functions set it). A create that times out is never retried blind: we look for the
+   batch first. Undo walks the same functions backwards. */
+async function n1Fn(slug, body) {
+  let r, t;
+  try {
+    r = await fetch(`${N1URL}/functions/v1/${slug}`, { method: "POST", headers: { apikey: N1KEY, Authorization: "Bearer " + await n1Token(), "content-type": "application/json" }, body: JSON.stringify(body) });
+    t = await r.text();
+  } catch (x) { const err = new Error(`${slug}: no answer from the N1 app (${x.message})`); err.noAnswer = true; throw err; }
+  let j; try { j = JSON.parse(t); } catch (x) { j = { error: t.slice(0, 300) }; }
+  if (!r.ok || j.error || j.success === false) { const err = new Error(`${slug}: ${j.error || "HTTP " + r.status}`); err.noAnswer = r.status >= 502; throw err; }
+  return j;
+}
 async function n1Publish(b, e) {
-  const ops = [], vireo = LINES[P.line].owner === "vireo", uid = D.user?.id, mk = P.mkt;
+  const ops = [], vireo = LINES[P.line].owner === "vireo", mk = P.mkt, plan = `Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}`;
+  const pb = P.pbs[b.key], batchName = `${b.name} ${b.short} · ${pb}`;
   const rec = o => (ops.push(o), o);
-  const get = async (table, id, cols) => { const { data, error } = await n1.from(table).select(cols).eq("id", id).single(); if (error) throw new Error(`${table}: ${error.message}`); return data; };
-  const setField = async (table, id, field, before, after, desc, reason) => {
-    const patch = { [field]: after }; let ub;
-    if (table === "input_materials") { ub = (await get(table, id, "id,updated_by")).updated_by ?? null; patch.updated_by = uid; }
-    const { error } = await withMove(reason, () => n1.from(table).update(patch).eq("id", id)); if (error) throw new Error(`${table}: ${error.message}`);
-    rec({ kind: "update", table, id, field, before, after, desc, ...(table === "input_materials" ? { ubBefore: ub } : {}) });
-  };
-  const addNum = async (table, id, field, delta, desc, reason) => {
-    const row = await get(table, id, `id,${field}`); const before = +row[field] || 0, after = Math.round((before + delta) * 100) / 100;
-    await setField(table, id, field, before, after, `${desc}: ${fmt(before)} → ${fmt(after)}`, reason);
-  };
-  const ins = async (table, row, desc, reason) => {
-    const { data, error } = await withMove(reason, () => n1.from(table).insert(row).select("id").single()); if (error) throw new Error(`${table}: ${error.message}`);
-    rec({ kind: "insert", table, id: data.id, desc }); return data.id;
-  };
-  const srcRows = [];
+  const srcRows = []; let concG = 0;
   try {
     for (const [l, g0_] of Object.entries(e.oil)) {
-      const g = +g0_ || 0; if (!(g > 0)) continue;
+      const g = Math.round(+g0_ || 0); if (!(g > 0)) continue;
       const r = P.oil.find(o => o.label === l) || {}, short = shortTag(l, mk), src = P.oilSrc[l] || { kind: "prepay" };
-      const concId = async () => {
+      const concRow = async () => {
         const { data } = await n1.from("concentrate_inventory").select("id").eq("metrc_number", short).eq("is_archived", false).limit(1);
         if (data?.[0]) return data[0].id;
-        return ins("concentrate_inventory", { name: "Bulk Distillate- N1", form: "Distillate", metrc_number: short, weight_available: Math.round(r.g || g), status: "Ready to Ship", market: "Wholesale", med_rec: mk === "R" ? "Rec" : "Med", unit_size: "Bulk", run_batch_number: r.batch || "", batch_notes: `Added by Mixing Tool plan #${P.id}` }, `Added N1 bulk distillate ${short} (${fmt(r.g || g)} g on hand in METRC)`, "opening_balance");
+        const res = await n1Fn("add-concentrate-inventory", { record: { name: "Bulk Distillate- N1", form: "Distillate", metrcNumber: short, sourceMetrcLabel: l, weightAvailable: Math.round(r.g || g), status: "Ready to Ship", market: "Wholesale", medRec: mk === "R" ? "Rec" : "Med", unitSize: "Bulk", runBatchNumber: r.batch || "", batchNotes: `Added by ${plan}` } });
+        rec({ kind: "conc_new", id: res.rowId, desc: `Added N1 bulk distillate ${short} (${fmt(r.g || g)} g on hand in METRC)` }); return res.rowId;
       };
-      if (!vireo) { await addNum("concentrate_inventory", await concId(), "weight_available", -g, `N1 bulk distillate ${short}`, "production_consumption"); continue; }
+      const pull = async (why) => {
+        const id = await concRow();
+        const res = await n1Fn("update-concentrate-inventory", { rowId: id, field: "weightAvailable", deduct: g, metadata: { mixingPlan: P.id, batch: pb, note: `${why} · ${plan}` } });
+        rec({ kind: "conc_deduct", id, g, desc: `N1 bulk distillate ${short}${why ? " (" + why + ")" : ""}: ${fmt(res.oldValue)} → ${fmt(res.newValue)}` });
+      };
+      if (!vireo) { await pull("into " + pb); concG += g; continue; }
       if (src.kind === "prepay") {
-        await addNum("concentrate_inventory", await concId(), "weight_available", -g, `N1 bulk distillate ${short} (put toward Vireo prepay)`, "production_consumption");
+        await pull("put toward Vireo prepay");
         const pr = prepayRow(); if (!pr) throw new Error("Can't find the Vireo prepay input row (vendor 'Next1 (Vireo Prepaid)').");
-        const cur = await get("input_materials", pr.id, "id,received_amounts,notes");
-        const beforeRA = cur.received_amounts || "", afterRA = (beforeRA ? beforeRA + ", " : "") + Math.round(g);
-        await setField("input_materials", pr.id, "received_amounts", beforeRA, afterRA, `Vireo prepay received amounts: + ${fmt(g)} g from N1 ${short}`, "receipt");
-        const beforeN = cur.notes || "", afterN = beforeN + ` | ${mdy(e.actualDate)} draw: ${fmt(g)} g into ${P.pbs[b.key]} from N1 METRC package ${l}. Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}.`;
-        await setField("input_materials", pr.id, "notes", beforeN, afterN, "Vireo prepay notes: draw line added", "adjustment");
-        srcRows.push({ oil_material_id: pr.id, oil_producer: "Next1 (Vireo Prepaid)", amount: Math.round(g) });
+        const { data: cur } = await n1.from("input_materials").select("id,received_amounts,notes").eq("id", pr.id).single();
+        const beforeRA = cur?.received_amounts || "", afterRA = (beforeRA ? beforeRA + ", " : "") + g;
+        await n1Fn("update-input-material", { rowId: pr.id, field: "receivedAmounts", value: afterRA, note: `${fmt(g)} g of N1 ${short} into ${pb} · ${plan}` });
+        rec({ kind: "input_field", id: pr.id, field: "receivedAmounts", before: beforeRA, after: afterRA, desc: `Vireo prepay received amounts: + ${fmt(g)} g from N1 ${short}` });
+        const beforeN = cur?.notes || "", afterN = beforeN + ` | ${mdy(e.actualDate)} draw: ${fmt(g)} g into ${pb} from N1 METRC package ${l}. ${plan}.`;
+        await n1Fn("update-input-material", { rowId: pr.id, field: "notes", value: afterN });
+        rec({ kind: "input_field", id: pr.id, field: "notes", before: beforeN, after: afterN, desc: "Vireo prepay notes: draw line added" });
+        srcRows.push({ oilMaterialId: pr.id, oilProducer: "Next1 (Vireo Prepaid)", amount: g });
       } else {
         const name = src.name || r.shipper || "3rd party";
         const { data: ex } = await n1.from("input_materials").select("id").eq("metrc_number", short).eq("is_archived", false).ilike("material_type", "distillate").limit(1);
-        const id = ex?.[0]?.id || await ins("input_materials", { name: "Bulk Distillate", material_type: "distillate", unit: "g", received_amounts: String(Math.round(r.g || g)), purchaser: "Vireo", vendor: name, metrc_number: short, notes: `${name} oil bought by Vireo, METRC ${l}. Added by Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}.`, updated_by: uid }, `Added Vireo input ${short} from ${name} (${fmt(r.g || g)} g received)`, "receipt");
-        srcRows.push({ oil_material_id: id, oil_producer: name, amount: Math.round(g) });
+        let id = ex?.[0]?.id;
+        if (!id) {
+          const res = await n1Fn("add-input-material", { record: { name: "Bulk Distillate", materialType: "distillate", unit: "g", receivedAmounts: String(Math.round(r.g || g)), purchaser: "Vireo", vendor: name, metrcNumber: short, notes: `${name} oil bought by Vireo, METRC ${l}. Added by ${plan}.` } });
+          id = res.rowId; rec({ kind: "input_new", id, desc: `Added Vireo input ${short} from ${name} (${fmt(r.g || g)} g received)` });
+        }
+        srcRows.push({ oilMaterialId: id, oilProducer: name, amount: g });
       }
     }
-    const terpId = P.terpPick[b.flavor];
-    if (terpId && e.terp > 0) await addNum("input_materials", terpId, "on_hand", -e.terp, `Terps ${D.terps.find(t => t.id === terpId)?.name}`, "production_consumption");
+    const terpId = P.terpPick[b.flavor], terpG = Math.round(+e.terp || 0);
     const { data: tpl } = await n1.from("vape_inventory").select("sku,price,opc,indica_sativa_hybrid,client,market,hardware_purchaser,terp_purchaser,oil_purchaser").eq("form", b.form).eq("name", b.name).order("created_at", { ascending: false }).limit(1);
-    const t = tpl?.[0] || {}, sample = +P.samples[b.key] || 0, oilG = Object.values(e.oil).reduce((s, g) => s + (+g || 0), 0);
-    const vapeId = await ins("vape_inventory", {
-      name: b.name, form: b.form, metrc_number: batchLabel(b), run_batch_number: P.pbs[b.key], med_rec: mk === "R" ? "Rec" : "Med",
-      client: t.client || "Next1", market: t.market || "Wholesale", status: "Batched", unit_size: String(b.fill),
-      initial_amount: e.units, amount_in_jars_still: e.units - sample, amount_grammed_not_rts: 0, amount_rts_in_inventory: 0,
-      prod_date: mdy(e.actualDate), expiration_date: mdy(e.exp), waiting_for_test_results: true, metrc_test_sample: P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], mk) : "",
-      distillate_used: Math.round(oilG), terp_used: Math.round(e.terp), terp_material_id: terpId || null,
-      oil_material_id: srcRows[0]?.oil_material_id || null, oil_purchaser: vireo ? "Vireo" : (t.oil_purchaser || ""),
-      oil_producer: vireo ? [...new Set(srcRows.map(s => s.oil_producer))].join(", ") : "",
-      terp_purchaser: t.terp_purchaser || (vireo ? "Vireo" : ""), hardware_purchaser: t.hardware_purchaser || (vireo ? "Vireo" : ""),
-      sku: t.sku || null, price: t.price ?? null, opc: t.opc || "", indica_sativa_hybrid: t.indica_sativa_hybrid || "",
-      batch_notes: `Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}`
-    }, `Added batch ${batchLabel(b)} ${b.name} (${b.form}), ${fmt(e.units)} units incl. ${sample} sample, PB ${P.pbs[b.key]}`, "production_output");
-    for (const [i, s] of srcRows.entries()) await ins("vape_oil_sources", { vape_id: vapeId, ...s, sort_order: i }, `Linked ${fmt(s.amount)} g of ${s.oil_producer} oil to ${batchLabel(b)}`, "production_consumption");
+    const t = tpl?.[0] || {}, sample = +P.samples[b.key] || 0;
+    const record = {
+      name: b.name, form: b.form, metrcNumber: batchLabel(b), runBatchNumber: pb, medRec: mk === "R" ? "Rec" : "Med",
+      client: t.client || "Next1", market: t.market || "Wholesale", status: "Batched", unitSize: String(b.fill),
+      initialAmount: e.units, amountInJarsStill: e.units - sample, amountGrammedNotRts: 0, amountRtsInInventory: 0,
+      prodDate: mdy(e.actualDate), expirationDate: mdy(e.exp), waitingForTestResults: true, metrcTestSample: P.tags["s:" + b.key] ? shortTag(P.tags["s:" + b.key], mk) : "",
+      terpUsed: terpG, terpMaterialId: terpId || "", oilPurchaser: vireo ? "Vireo" : (t.oil_purchaser || ""),
+      terpPurchaser: t.terp_purchaser || (vireo ? "Vireo" : ""), hardwarePurchaser: t.hardware_purchaser || (vireo ? "Vireo" : ""),
+      sku: t.sku || "", price: t.price ?? "", opc: t.opc || "", indicaSativaHybrid: t.indica_sativa_hybrid || "", batchNotes: plan,
+      // Vireo oil is tracked by input row (prepay / third party): the function writes vape_oil_sources from this.
+      // Own-brand oil comes out of concentrate inventory above, so only the grams go on the batch.
+      ...(vireo ? { oilSources: srcRows.map((s, i) => ({ ...s, sortOrder: i })) } : { distillateUsed: concG, oilProducer: "" })
+    };
+    let vapeId;
+    try { vapeId = (await n1Fn("add-vape-inventory", { record })).rowId; }
+    catch (x) {
+      if (!x.noAnswer) throw x;
+      // no answer: it may still have been created — look before doing anything else (never retry blind)
+      const { data: found } = await n1.from("vape_inventory").select("id").eq("run_batch_number", pb).eq("batch_notes", plan).limit(1);
+      if (!found?.[0]) throw x;
+      vapeId = found[0].id;
+    }
+    rec({ kind: "vape", id: vapeId, desc: `Added batch ${batchLabel(b)} ${b.name} (${b.form}), ${fmt(e.units)} units incl. ${sample} sample, PB ${pb}${vireo ? `, oil from ${srcRows.map(s => `${s.oilProducer} ${fmt(s.amount)} g`).join(" + ")}` : ""}` });
+    if (terpId && terpG > 0) {
+      const res = await n1Fn("update-input-material", { rowId: terpId, field: "onHand", delta: terpG, source: "vape_terp", batchId: vapeId, batchName });
+      rec({ kind: "terp", id: terpId, g: terpG, batchId: vapeId, desc: `Terps ${D.terps.find(x => x.id === terpId)?.name}: − ${fmt(terpG)} g${res.onHand != null ? ` (now ${fmt(res.onHand)})` : ""}` });
+    }
     // full-panel tests on this sample go on the Process Validation page so the RTA clock restarts
     const pv = rtaProduct(b.form), stt = sampleTests()[b.key];
-    if (pv) for (const x of TESTS) if (x.rta && stt.sel[x.k] && D.pts.some(s => s.product_id === pv.id && s.test_type === x.rta && s.applicable))
-      await ins("test_results", { product_id: pv.id, test_type: x.rta, sample_date: e.actualDate, batch_ref: P.pbs[b.key], lab: "Kaycha", notes: `Monthly · sample ${shortTag(P.tags["s:" + b.key] || "", mk)} · Mixing Tool plan #${P.id}${P.log.test ? " (TEST)" : ""}` },
-        `Process Validation: ${pv.name} ${x.label} sample logged ${e.actualDate} (${P.pbs[b.key]})`, "adjustment");
+    if (pv) for (const x of TESTS) if (x.rta && stt.sel[x.k] && D.pts.some(s => s.product_id === pv.id && s.test_type === x.rta && s.applicable)) {
+      const res = await n1Fn("update-testing-tracker", { action: "addResult", productId: pv.id, testType: x.rta, sampleDate: e.actualDate, batchRef: pb, lab: "Kaycha", notes: `Monthly · sample ${shortTag(P.tags["s:" + b.key] || "", mk)} · ${plan}` });
+      rec({ kind: "test", id: res.result?.id, desc: `Process Validation: ${pv.name} ${x.label} sample logged ${e.actualDate} (${pb})` });
+    }
   } catch (err) {
-    try { await n1Rollback({ ops }); } catch (x) {}
-    throw new Error(`N1 app write stopped and everything it had written was undone: ${err.message}`);
+    let undone = "everything it had written was undone";
+    try { await n1Rollback({ ops }, true); } catch (x) { undone = "the undo also hit a problem: " + x.message; }
+    throw new Error(`N1 app write stopped and ${undone}. ${err.message}`);
   }
   await loadN1();
-  return { ops, at: Date.now() };
+  return { ops, at: Date.now(), via: "functions" };
 }
-async function n1Rollback(n1rec) {
-  const problems = [];
-  await withMove("reversal", async () => {
-    for (const o of [...n1rec.ops].reverse()) {
-      if (o.kind === "insert") { const { error } = await n1.from(o.table).delete().eq("id", o.id); if (error) problems.push(`${o.table} delete: ${error.message}`); continue; }
-      const { data } = await n1.from(o.table).select(`id,${o.field}`).eq("id", o.id).single();
-      const now = data?.[o.field]; const same = typeof o.after === "number" ? Math.abs((+now || 0) - o.after) < 0.001 : String(now ?? "") === String(o.after ?? "");
-      if (!same) problems.push(`${o.desc} — changed by someone else since (now ${String(now).slice(0, 60)}); restored to the value before the test anyway`);
-      const restore = { [o.field]: o.before }; if ("ubBefore" in o) restore.updated_by = o.ubBefore;
-      const { error } = await n1.from(o.table).update(restore).eq("id", o.id); if (error) problems.push(`${o.table} restore: ${error.message}`);
-    }
-  });
+/* Undo. Publishes made through the functions are reversed through the functions too (each step shows in
+   Change History); older publishes (direct writes) are restored the old way. */
+async function n1Rollback(n1rec, quiet) {
+  const problems = [], plan = `Mixing Tool plan #${P.id} undo`;
+  const legacy = n1rec.ops.some(o => o.kind === "insert" || o.kind === "update");
+  for (const o of [...n1rec.ops].reverse()) {
+    try {
+      if (o.kind === "test") { if (o.id) await n1Fn("update-testing-tracker", { action: "deleteResult", id: o.id }); }
+      else if (o.kind === "terp") await n1Fn("update-input-material", { rowId: o.id, field: "onHand", delta: -o.g, source: "vape_terp", batchId: o.batchId, batchName: plan });
+      else if (o.kind === "vape") {
+        await n1Fn("update-vape-inventory", { rowId: o.id, field: "oilSources", value: [] });   // gives the oil back
+        await n1Fn("set-inventory-archived", { items: [{ inventoryType: "vape", itemId: o.id }], archived: true });
+        try { await n1Fn("delete-archived-inventory", { items: [{ inventoryType: "vape", itemId: o.id }] }); }
+        catch (x) { problems.push(`The batch row was archived but not deleted (${x.message}) — an admin can delete it from Archived.`); }
+      }
+      else if (o.kind === "input_field") {
+        const { data } = await n1.from("input_materials").select(o.field === "notes" ? "notes" : "received_amounts").eq("id", o.id).single();
+        const now = o.field === "notes" ? data?.notes : data?.received_amounts;
+        if (String(now ?? "") !== String(o.after ?? "")) problems.push(`${o.desc} — changed by someone else since; restored to the value before anyway`);
+        await n1Fn("update-input-material", { rowId: o.id, field: o.field, value: o.before, ...(o.field === "receivedAmounts" ? { note: plan } : {}) });
+      }
+      else if (o.kind === "input_new") await n1Fn("update-input-material", { rowId: o.id, field: "isArchived", value: true });
+      else if (o.kind === "conc_deduct") {
+        const { data } = await n1.from("concentrate_inventory").select("weight_available").eq("id", o.id).single();
+        await n1Fn("update-concentrate-inventory", { rowId: o.id, field: "weightAvailable", value: Math.round(((+data?.weight_available || 0) + o.g) * 100) / 100, note: `${plan}: ${fmt(o.g)} g put back` });
+      }
+      else if (o.kind === "conc_new") {
+        await n1Fn("set-inventory-archived", { items: [{ inventoryType: "concentrate", itemId: o.id }], archived: true });
+        try { await n1Fn("delete-archived-inventory", { items: [{ inventoryType: "concentrate", itemId: o.id }] }); } catch (x) { problems.push(`Concentrate row ${o.desc} archived, not deleted (${x.message}).`); }
+      }
+    } catch (x) { problems.push(`${o.desc}: ${x.message}`); }
+  }
+  if (legacy) {
+    await withMove("reversal", async () => {
+      for (const o of [...n1rec.ops].reverse()) {
+        if (o.kind === "insert") { const { error } = await n1.from(o.table).delete().eq("id", o.id); if (error) problems.push(`${o.table} delete: ${error.message}`); continue; }
+        if (o.kind !== "update") continue;
+        const { data } = await n1.from(o.table).select(`id,${o.field}`).eq("id", o.id).single();
+        const now = data?.[o.field]; const same = typeof o.after === "number" ? Math.abs((+now || 0) - o.after) < 0.001 : String(now ?? "") === String(o.after ?? "");
+        if (!same) problems.push(`${o.desc} — changed by someone else since (now ${String(now).slice(0, 60)}); restored to the value before the test anyway`);
+        const restore = { [o.field]: o.before }; if ("ubBefore" in o) restore.updated_by = o.ubBefore;
+        const { error } = await n1.from(o.table).update(restore).eq("id", o.id); if (error) problems.push(`${o.table} restore: ${error.message}`);
+      }
+    });
+  }
   await loadN1();
-  if (problems.length) alert("Rolled back, with notes:\n" + problems.join("\n"));
+  if (problems.length && !quiet) alert("Rolled back, with notes:\n" + problems.join("\n"));
+  if (problems.length && quiet) throw new Error(problems.join(" · "));
 }
 
 boot().catch(e => alert(e.message));
