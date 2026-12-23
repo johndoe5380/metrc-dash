@@ -304,8 +304,9 @@ function pbFor(prefix, dateStr, years) {
   return prefix + m + dd + yy;
 }
 function pbPrefixFromHistory(hist, form, name, line) {
-  const h = hist.find(r => r.form === form && r.name === name && r.run_batch_number && /\d{4,6}$/.test(r.run_batch_number));
-  if (h) return h.run_batch_number.replace(/\d{4,6}$/, "");
+  // most common prefix over this SKU's recent batches, so one mistyped PB (e.g. VSD1A for Super Lemon Haze) isn't copied forward
+  const pre = hist.filter(r => r.form === form && r.name === name && r.run_batch_number && /\d{4,6}$/.test(r.run_batch_number)).slice(0, 8).map(r => r.run_batch_number.replace(/\d{4,6}$/, ""));
+  if (pre.length) { const n = {}; pre.forEach(p => n[p] = (n[p] || 0) + 1); return pre.reduce((a, p) => n[p] > n[a] ? p : a, pre[0]); }
   const L = LINES[line], f = L.forms.find(x => x.form === form);
   const ini = plainName(name).split(/[^a-z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase()).join("").slice(0, 2);
   const size = line === "vireo" && f && f.suffix ? f.suffix.trim().replace("G", "") + "A" : "";
